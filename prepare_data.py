@@ -1,0 +1,92 @@
+import argparse
+import os
+import random
+from pathlib import Path
+
+os.environ.setdefault("RAYON_NUM_THREADS", "8")
+
+from datasets import DatasetDict, load_dataset, load_from_disk
+from tokenizers import Tokenizer, decoders, models, pre_tokenizers, processors, trainers
+from transformers import AutoTokenizer, PreTrainedTokenizerFast
+
+
+def train_tokenizer(stories, vocab_size):
+    bos, pad, eos = "<|begin_of_text|>", "<|pad|>", "<|end_of_text|>"
+    backend = Tokenizer(models.BPE())
+    backend.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
+    backend.decoder = decoders.ByteLevel()
+    texts = (story for batch in stories.iter(batch_size=1000) for story in batch["story"])
+    backend.train_from_iterator(texts, length=len(stories), trainer=trainers.BpeTrainer(
+        vocab_size=vocab_size,
+        min_frequency=2,
+        initial_alphabet=pre_tokenizers.ByteLevel.alphabet(),
+        special_tokens=[bos, pad, eos],
+        show_progress=True,
+    ))
+    backend.post_processor = processors.TemplateProcessing(
+        single=f"{bos} $A {eos}",
+        special_tokens=[
+            (bos, backend.token_to_id(bos)),
+            (eos, backend.token_to_id(eos)),
+        ],
+    )
+    return PreTrainedTokenizerFast(
+        tokenizer_object=backend,
+        bos_token=bos,
+        pad_token=pad,
+        eos_token=eos,
+        clean_up_tokenization_spaces=False,
+    )
+
+
+def tokenize_stories(stories, tokenizer):
+    def encode(batch):
+        ids = tokenizer(batch["story"], return_attention_mask=False)["input_ids"]
+        return {"input_ids": ids, "length": [len(x) for x in ids]}
+
+    return stories.map(encode, batched=True, remove_columns=["story"])
+
+
+def prepare_data(args, include_test=True):
+    path = Path(args.data_dir)
+    data_path, tokenizer_path = path / "stories", path / "tokenizer"
+    dataset_name = "SimpleStories/SimpleStories"
+    if (data_path / "dataset_dict.json").exists() and (tokenizer_path / "tokenizer.json").exists():
+        print(f"Using cached tokenizer and stories: {path}")
+        dataset = load_from_disk(str(data_path))
+        tokenizer = AutoTokenizer.from_pretrained(tokenizer_path, local_files_only=True)
+    else:
+        raw = load_dataset(dataset_name, split="train").select_columns(["story"])
+        validation = sorted(random.Random(args.data_seed).sample(range(len(raw)), args.validation_stories))
+        excluded = set(validation)
+        train = [index for index in range(len(raw)) if index not in excluded][:args.max_train_stories]
+        training = raw.select(train).add_column("source_row", train)
+        held_out = raw.select(validation).add_column("source_row", validation)
+        tokenizer = train_tokenizer(training, args.vocab_size)
+        dataset = DatasetDict({split: tokenize_stories(stories, tokenizer)
+                               for split, stories in {"train": training, "validation": held_out}.items()})
+        dataset.save_to_disk(str(data_path))
+        tokenizer.save_pretrained(tokenizer_path)
+    if include_test and "test" not in dataset:
+        test_path = data_path / "test"
+        if test_path.exists():
+            dataset["test"] = load_from_disk(str(test_path))
+        else:
+            stories = load_dataset(dataset_name, split="test").select_columns(["story"])
+            dataset["test"] = tokenize_stories(stories, tokenizer)
+            dataset["test"].save_to_disk(str(test_path))
+    return dataset, tokenizer
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--data-dir", default="data/")
+    parser.add_argument("--vocab-size", type=int, default=8192)
+    parser.add_argument("--max-train-stories", type=int, help="Default: all data (minus validation)")
+    parser.add_argument("--validation-stories", type=int, default=2000)
+    parser.add_argument("--data-seed", type=int, default=123)
+    prepare_data(parser.parse_args())
+
+
+if __name__ == "__main__":
+    main()

@@ -1,50 +1,216 @@
+import argparse
+import bisect
+import math
+from functools import partial
+from pathlib import Path
+
+import numpy as np
 import torch
 import torch.nn.functional as F
+from tqdm import tqdm
+from datasets import load_from_disk
+from torch.utils.data import DataLoader
+from transformers import AutoTokenizer
+
 from mamba_ssm.models.config_mamba import MambaConfig
 from mamba_ssm.models.mixer_seq_simple import MambaLMHeadModel
 
 
+# Splits each story into windows with one extra token for next token prediction targets
+class StoryDataset:
+    def __init__(self, stories, context_length):
+        self.stories = stories
+        self.context_length = context_length
+        lengths = np.asarray(stories.with_format("numpy", columns=["length"])["length"][:], dtype=np.int64)
+        target_counts = np.maximum(lengths - 1, 0)
+        window_counts = (target_counts + context_length - 1) // context_length
+        self.offsets = np.empty(len(lengths) + 1, dtype=np.int64)
+        self.offsets[0] = 0
+        np.cumsum(window_counts, out=self.offsets[1:])
+
+    def __len__(self):
+        return int(self.offsets[-1])
+
+    def __getitem__(self, index):
+        if not 0 <= index < len(self):
+            raise IndexError(index)
+        story_index = bisect.bisect_right(self.offsets, index) - 1
+        window_index = index - int(self.offsets[story_index])
+        start = window_index * self.context_length
+        ids = self.stories[story_index]["input_ids"]
+        return ids[start : start + self.context_length + 1]
+
+
+def collate(windows, context_length, pad_id):
+    inputs = torch.full((len(windows), context_length), pad_id, dtype=torch.long)
+    targets = torch.full_like(inputs, -100)
+    count = 0
+    for row, ids in enumerate(windows):
+        n = len(ids) - 1
+        inputs[row, :n] = torch.tensor(ids[:-1], dtype=torch.long)
+        targets[row, :n] = torch.tensor(ids[1:], dtype=torch.long)
+        count += n
+    return inputs, targets, count
+
+
+def make_loader(stories, args, pad_id, shuffle=False):
+    return DataLoader(
+        StoryDataset(stories, args.context_length), batch_size=args.batch_size, shuffle=shuffle,
+        generator=torch.Generator().manual_seed(args.seed),
+        collate_fn=partial(collate, context_length=args.context_length, pad_id=pad_id),
+    )
+
+
+def loss_sum(model, inputs, targets):
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        logits = model(inputs.cuda()).logits
+        return F.cross_entropy(logits.flatten(0, 1), targets.cuda().flatten(), reduction="sum")
+
+
+@torch.no_grad()
+def evaluate(model, loader):
+    model.eval()
+    total_loss, tokens = 0.0, 0
+    for inputs, targets, count in loader:
+        total_loss += loss_sum(model, inputs, targets).item()
+        tokens += count
+    model.train()
+    return total_loss / tokens
+
+
+def make_optimizer(model, args):
+    decay, no_decay = [], []
+    for name, parameter in model.named_parameters():
+        exempt = parameter.ndim < 2 or name.endswith("bias") or getattr(parameter, "_no_weight_decay", False)
+        (no_decay if exempt else decay).append(parameter)
+    return torch.optim.AdamW([
+        {"params": decay, "weight_decay": args.weight_decay},
+        {"params": no_decay, "weight_decay": 0.0},
+    ], lr=args.lr)
+
+
+def parse_args():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--model", dest="kind", choices=["mamba3", "transformer", "hybrid"], default="mamba3")
+    parser.add_argument("--data-dir", default="data/")
+    parser.add_argument("--context-length", type=int, default=512)
+    parser.add_argument("--d-model", type=int, default=256)
+    parser.add_argument("--layers", dest="n_layer", type=int, default=6)
+    parser.add_argument("--mlp-dim", dest="d_intermediate", type=int, default=1024)
+    parser.add_argument("--heads", dest="num_heads", type=int, default=4)
+    parser.add_argument("--rotary-dim", type=int, default=64)
+    parser.add_argument("--d-state", type=int, default=128)
+    parser.add_argument("--ssm-headdim", type=int, default=64)
+    parser.add_argument("--attention-layers", dest="hybrid_attention_layers", type=int, nargs="+", default=[1, 4])
+    parser.add_argument("--seed", type=int, default=123)
+    parser.add_argument("--steps", type=int, default=100000)
+    parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument("--lr", type=float, default=3e-4)
+    parser.add_argument("--warmup-steps", type=int)
+    parser.add_argument("--weight-decay", type=float, default=0.1)
+    parser.add_argument("--grad-clip", type=float, default=1.0)
+    parser.add_argument("--log-every", type=int, default=100)
+    parser.add_argument("--eval-every", type=int, default=500)
+    parser.add_argument("--out-dir", required=True)
+    parser.add_argument("--evaluate", help="Evaluate a saved checkpoint")
+    parser.add_argument("--eval-split", choices=["validation", "test"], default="validation")
+    args = parser.parse_args()
+    return args
+
+
 def main():
-    torch.manual_seed(123)
-    tokens = torch.randint(0, 128, (2, 129), device="cuda")
-    inputs, targets = tokens[:, :-1], tokens[:, 1:]
+    args = parse_args()
+    checkpoint = torch.load(args.evaluate, map_location="cpu", weights_only=False) if args.evaluate else None
+    evaluation_split = args.eval_split
+    if checkpoint:
+        args = argparse.Namespace(**checkpoint["args"])
+    torch.manual_seed(args.seed)
+    data_dir = Path(args.data_dir)
+    dataset = load_from_disk(str(data_dir / "stories"))
+    tokenizer = AutoTokenizer.from_pretrained(data_dir / "tokenizer", local_files_only=True)
+    if checkpoint and evaluation_split == "test" and "test" not in dataset:
+        dataset["test"] = load_from_disk(str(data_dir / "stories" / "test"))
 
-    for name, attention_layers in [
-        ("mamba3", []),
-        ("hybrid", [1]),
-        ("transformer", [0, 1]),
-    ]:
-        config = MambaConfig(
-            d_model=128,
-            n_layer=2,
-            vocab_size=128,
-            d_intermediate=256,
-            ssm_cfg={
-                "layer": "Mamba3",
-                "d_state": 128,
-                "headdim": 64,
-                "is_mimo": False,
-            },
-            attn_layer_idx=attention_layers,
-            attn_cfg={"num_heads": 2, "causal": True, "rotary_emb_dim": 64},
-            fused_add_norm=False,
-        )
-        model = MambaLMHeadModel(config, device="cuda").train()
-        optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+    mamba_config = MambaConfig(
+        d_model=args.d_model,
+        n_layer=args.n_layer,
+        d_intermediate=args.d_intermediate,
+        vocab_size=len(tokenizer),
+        pad_vocab_size_multiple=1,
+        ssm_cfg={
+            "layer": "Mamba3",
+            "d_state": args.d_state,
+            "headdim": args.ssm_headdim,
+            "is_mimo": False,
+        },
+        attn_layer_idx={
+            "mamba3": [],
+            "transformer": list(range(args.n_layer)),
+            "hybrid": args.hybrid_attention_layers,
+        }[args.kind],
+        attn_cfg={
+            "num_heads": args.num_heads,
+            "causal": True,
+            "rotary_emb_dim": args.rotary_dim,
+        },
+        rms_norm=True,
+        residual_in_fp32=True,
+        fused_add_norm=False,
+        tie_embeddings=True,
+    )
+    model = MambaLMHeadModel(mamba_config).cuda()
+
+    print(f"{args.kind}: {sum(p.numel() for p in model.parameters()):,} parameters")
+    if checkpoint:
+        model.load_state_dict(checkpoint["model"])
+        value = evaluate(model, make_loader(dataset[evaluation_split], args, tokenizer.pad_token_id))
+        print(f"{evaluation_split}_loss={value:.4f} perplexity={math.exp(value):.2f}")
+        return
+
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=False)
+    print("Preparing training and validation windows...")
+    loader = make_loader(dataset["train"], args, tokenizer.pad_token_id, shuffle=True)
+    validation = make_loader(dataset["validation"], args, tokenizer.pad_token_id)
+    iterator = iter(loader)
+    optimizer = make_optimizer(model, args)
+    warmup = args.warmup_steps if args.warmup_steps is not None else min(100, args.steps // 10)
+
+    def lr_scale(step):
+        if step < warmup:
+            return (step + 1) / warmup
+        progress = min(1.0, (step - warmup) / max(1, args.steps - warmup - 1))
+        return 0.1 + 0.9 * (1 + math.cos(math.pi * progress)) / 2
+
+    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_scale)
+    best_loss = float("inf")
+    model.train()
+    print("Begin training")
+    for step in tqdm(range(1, args.steps + 1), dynamic_ncols=True):
+        try:
+            inputs, targets, tokens = next(iterator)
+        except StopIteration:
+            iterator = iter(loader)
+            inputs, targets, tokens = next(iterator)
         optimizer.zero_grad(set_to_none=True)
-
-        with torch.autocast("cuda", dtype=torch.bfloat16):
-            logits = model(inputs).logits
-            loss = F.cross_entropy(logits.reshape(-1, 128), targets.reshape(-1))
-
-        assert torch.isfinite(loss), f"{name}: nonfinite loss"
+        loss = loss_sum(model, inputs, targets) / tokens
         loss.backward()
-        grad_norm = torch.nn.utils.clip_grad_norm_(
-            model.parameters(), max_norm=1.0, error_if_nonfinite=True
-        )
+
+        torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip, error_if_nonfinite=True)
         optimizer.step()
-        print(f"{name}: loss={loss.item():.4f}, grad_norm={grad_norm.item():.4f}, update OK")
-        del model, optimizer, logits, loss
+        scheduler.step()
+
+        if step == 1 or step % args.log_every == 0 or step == args.steps:
+            tqdm.write(f"step={step} train_loss={loss.item():.4f}")
+
+        if step % args.eval_every == 0 or step == args.steps:
+            value = evaluate(model, validation)
+            tqdm.write(f"step={step} validation_loss={value:.4f} perplexity={math.exp(value):.2f}")
+            state = {"model": model.state_dict(), "args": vars(args), "step": step}
+            torch.save(state, out_dir / "last.pt")
+            if value < best_loss:
+                best_loss = value
+                torch.save(state, out_dir / "best.pt")
 
 
 if __name__ == "__main__":

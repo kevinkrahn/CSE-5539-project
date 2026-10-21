@@ -6,9 +6,13 @@ readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "apache-tvm-ffi==0.1.9",
+    "datasets>=5.1.0",
     "flash-attn==2.8.3.post1",
     "mamba-ssm",
+    "numpy>=2.5.4",
+    "tokenizers>=0.23.3",
     "torch==2.9.1",
+    "transformers>=5.20.2",
 ]
 
 [tool.uv.sources]

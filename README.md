@@ -1,15 +1,12 @@
 # Recall and Entity Tracking in Tiny Transformers and State-Space Models
 
-## Training Dataset
-
-https://huggingface.co/datasets/SimpleStories/SimpleStories
-
-## Setup
-
-pyproject.toml pins PyTorch 2.9.1 with CUDA 12.8 and a community-built
-FlashAttention 2.8.3.post1 wheel from
-[fogandfrog/flash-attn-wheels](https://github.com/fogandfrog/flash-attn-wheels) so we don't need to compile flash-attn from source.
+Compare Mamba-3, Transformer, and hybrid models on
+[SimpleStories](https://huggingface.co/datasets/SimpleStories/SimpleStories).
 
 ```bash
 uv sync
+uv run prepare_data.py --data-dir data/
+uv run train.py --model mamba3 --data-dir data/
+uv run train.py --model transformer --data-dir data/
+uv run train.py --model hybrid --data-dir data/
 ```
