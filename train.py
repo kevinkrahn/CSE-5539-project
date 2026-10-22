@@ -1,5 +1,7 @@
 import argparse
 import bisect
+import json
+import logging
 import math
 from functools import partial
 from pathlib import Path
@@ -75,7 +77,18 @@ def evaluate(model, loader):
         total_loss += loss_sum(model, inputs, targets).item()
         tokens += count
     model.train()
-    return total_loss / tokens
+    loss = total_loss / tokens
+    return {"loss": loss, "perplexity": math.exp(loss), "total_loss": total_loss, "tokens": tokens}
+
+
+def append_jsonl(path, record):
+    with path.open("a", encoding="utf-8") as file:
+        file.write(json.dumps(record) + "\n")
+
+
+def log(message):
+    tqdm.write(message)
+    logging.getLogger(__name__).info(message)
 
 
 def make_optimizer(model, args):
@@ -103,10 +116,10 @@ def parse_args():
     parser.add_argument("--ssm-headdim", type=int, default=64)
     parser.add_argument("--attention-layers", dest="hybrid_attention_layers", type=int, nargs="+", default=[1, 4])
     parser.add_argument("--seed", type=int, default=123)
-    parser.add_argument("--steps", type=int, default=100000)
-    parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument("--epochs", type=int, default=1, help="Number of full passes over training windows")
+    parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--lr", type=float, default=3e-4)
-    parser.add_argument("--warmup-steps", type=int)
+    parser.add_argument("--warmup-steps", type=int, default=500)
     parser.add_argument("--weight-decay", type=float, default=0.1)
     parser.add_argument("--grad-clip", type=float, default=1.0)
     parser.add_argument("--log-every", type=int, default=100)
@@ -120,6 +133,13 @@ def parse_args():
 
 def main():
     args = parse_args()
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=bool(args.evaluate))
+    logging.basicConfig(
+        filename=out_dir / "train.log", level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+    )
+    checkpoint_path = args.evaluate
     checkpoint = torch.load(args.evaluate, map_location="cpu", weights_only=False) if args.evaluate else None
     evaluation_split = args.eval_split
     if checkpoint:
@@ -160,57 +180,72 @@ def main():
     )
     model = MambaLMHeadModel(mamba_config).cuda()
 
-    print(f"{args.kind}: {sum(p.numel() for p in model.parameters()):,} parameters")
+    log(f"{args.kind}: {sum(p.numel() for p in model.parameters()):,} parameters")
     if checkpoint:
         model.load_state_dict(checkpoint["model"])
-        value = evaluate(model, make_loader(dataset[evaluation_split], args, tokenizer.pad_token_id))
-        print(f"{evaluation_split}_loss={value:.4f} perplexity={math.exp(value):.2f}")
+        metrics = evaluate(model, make_loader(dataset[evaluation_split], args, tokenizer.pad_token_id))
+        append_jsonl(out_dir / "eval_results.jsonl", {
+            "split": evaluation_split, "epoch": checkpoint.get("epoch"),
+            "step": checkpoint.get("step"), "checkpoint": str(Path(checkpoint_path).resolve()), **metrics,
+        })
+        log(f"{evaluation_split}_loss={metrics['loss']:.4f} perplexity={metrics['perplexity']:.2f}")
         return
 
-    out_dir = Path(args.out_dir)
-    out_dir.mkdir(parents=True, exist_ok=False)
-    print("Preparing training and validation windows...")
+    log("Preparing training and validation windows...")
     loader = make_loader(dataset["train"], args, tokenizer.pad_token_id, shuffle=True)
     validation = make_loader(dataset["validation"], args, tokenizer.pad_token_id)
-    iterator = iter(loader)
+
+    total_steps = args.epochs * len(loader)
     optimizer = make_optimizer(model, args)
-    warmup = args.warmup_steps if args.warmup_steps is not None else min(100, args.steps // 10)
 
     def lr_scale(step):
-        if step < warmup:
-            return (step + 1) / warmup
-        progress = min(1.0, (step - warmup) / max(1, args.steps - warmup - 1))
+        if step < args.warmup_steps:
+            return (step + 1) / args.warmup_steps
+        progress = min(1.0, (step - args.warmup_steps) / max(1, total_steps - args.warmup_steps - 1))
         return 0.1 + 0.9 * (1 + math.cos(math.pi * progress)) / 2
 
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_scale)
     best_loss = float("inf")
     model.train()
-    print("Begin training")
-    for step in tqdm(range(1, args.steps + 1), dynamic_ncols=True):
-        try:
-            inputs, targets, tokens = next(iterator)
-        except StopIteration:
-            iterator = iter(loader)
-            inputs, targets, tokens = next(iterator)
-        optimizer.zero_grad(set_to_none=True)
-        loss = loss_sum(model, inputs, targets) / tokens
-        loss.backward()
+    log(f"Begin training: {args.epochs} epochs, {len(loader)} updates per epoch, {total_steps} total updates")
+    step = 0
+    with tqdm(total=total_steps, dynamic_ncols=True) as progress:
+        for epoch in range(1, args.epochs + 1):
+            for batch, (inputs, targets, tokens) in enumerate(loader, start=1):
+                step += 1
+                optimizer.zero_grad(set_to_none=True)
+                loss = loss_sum(model, inputs, targets) / tokens
+                loss.backward()
 
-        torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip, error_if_nonfinite=True)
-        optimizer.step()
-        scheduler.step()
+                grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), args.grad_clip, error_if_nonfinite=True)
+                learning_rate = optimizer.param_groups[0]["lr"]
+                optimizer.step()
+                scheduler.step()
+                progress.update(1)
 
-        if step == 1 or step % args.log_every == 0 or step == args.steps:
-            tqdm.write(f"step={step} train_loss={loss.item():.4f}")
+                epoch_end = batch == len(loader)
+                if step == 1 or step % args.log_every == 0 or epoch_end:
+                    train_loss = loss.item()
+                    append_jsonl(out_dir / "train_logs.jsonl", {
+                        "epoch": epoch, "step": step, "loss": train_loss,
+                        "perplexity": math.exp(train_loss), "tokens": tokens,
+                        "learning_rate": learning_rate, "grad_norm": grad_norm.item(),
+                    })
+                    log(f"epoch={epoch} step={step} train_loss={train_loss:.4f}")
 
-        if step % args.eval_every == 0 or step == args.steps:
-            value = evaluate(model, validation)
-            tqdm.write(f"step={step} validation_loss={value:.4f} perplexity={math.exp(value):.2f}")
-            state = {"model": model.state_dict(), "args": vars(args), "step": step}
-            torch.save(state, out_dir / "last.pt")
-            if value < best_loss:
-                best_loss = value
-                torch.save(state, out_dir / "best.pt")
+                if step % args.eval_every == 0 or epoch_end:
+                    metrics = evaluate(model, validation)
+                    value = metrics["loss"]
+                    append_jsonl(out_dir / "eval_results.jsonl", {
+                        "split": "validation", "epoch": epoch, "step": step, **metrics,
+                    })
+                    log(f"epoch={epoch} step={step} validation_loss={value:.4f} perplexity={metrics['perplexity']:.2f}")
+                    state = {"model": model.state_dict(), "args": vars(args), "epoch": epoch, "step": step}
+                    torch.save(state, out_dir / "last.pt")
+                    if value < best_loss:
+                        best_loss = value
+                        torch.save(state, out_dir / "best.pt")
+
 
 
 if __name__ == "__main__":
