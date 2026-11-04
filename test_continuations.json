@@ -1,0 +1,82 @@
+[
+  {
+    "prompt": "Lily was putting her toys away. She dropped her ball into a box, but there was no room for her doll. So she moved the ball to a basket and put the doll in the box. A little later, she wanted to play ball outside. She took her ball out of the",
+    "completions": [
+      " box.",
+      " basket."
+    ],
+    "answer": " basket."
+  },
+  {
+    "prompt": "Tom brought his toy bear to the park. May asked to hold it, so he gave it to her. When Ben began to cry, May handed him the bear. Soon it was time for them all to go home. As they walked home, the bear was tucked under",
+    "completions": [
+      " Ben's arm.",
+      " Tom's arm."
+    ],
+    "answer": " Ben's arm."
+  },
+  {
+    "prompt": "Mom brought home a bag of fruit. Sam took an apple from the bag and put it in a bowl. Mom left a pear in the bag for Dad. After playing for a while, Sam came back for his apple. He reached in and took his apple from the",
+    "completions": [
+      " bag.",
+      " bowl."
+    ],
+    "answer": " bowl."
+  },
+  {
+    "prompt": "Dad found a red ball in a box and a blue ball in a basket. He took them out to wipe off the mud. When he was done, he put the red ball in the basket and the blue one in the box. Mia came in to get her red ball. She found her clean red ball in the",
+    "completions": [
+      " basket.",
+      " box."
+    ],
+    "answer": " basket."
+  },
+  {
+    "prompt": "Anna left the garden door open while she played. When it got cold, she shut it and went to draw at the table. Soon her dog came up to the door from outside and whined to come in. He waited by the",
+    "completions": [
+      " open door.",
+      " closed door."
+    ],
+    "answer": " closed door."
+  },
+  {
+    "prompt": "Ben drank all the milk in his cup. Mom poured some water into her own cup and sat down beside him. Ben was still thirsty, so he lifted his cup for another drink. He tipped it up, but his cup was",
+    "completions": [
+      " empty.",
+      " full."
+    ],
+    "answer": " empty."
+  },
+  {
+    "prompt": "May ran home in the rain with a wet shirt and muddy shoes. She hung her shirt in the sun. By lunch it had dried, but her shoes still needed a wash. She washed them, then went to get dressed for a visit to Grandma. She found her shirt and pulled it on. It was nice and",
+    "completions": [
+      " wet.",
+      " dry."
+    ],
+    "answer": " dry."
+  },
+  {
+    "prompt": "Dad read Lily a story by the light of her little lamp. When the story was over, Lily switched the lamp off and lay down. Dad turned on the hall light and left her door a little open. Lily snuggled under her blanket beside the",
+    "completions": [
+      " dark lamp.",
+      " glowing lamp."
+    ],
+    "answer": " dark lamp."
+  },
+  {
+    "prompt": "A kitten fell asleep in a basket in the kitchen. Mom needed to sweep the floor, so she carried the basket to the bedroom with the kitten still inside. Then she went back to the kitchen to finish sweeping. The kitten slept on in the",
+    "completions": [
+      " kitchen.",
+      " bedroom."
+    ],
+    "answer": " bedroom."
+  },
+  {
+    "prompt": "Sam put two little cakes on his plate and sat beside Lily. He ate one while she poured the tea. Lily took three cakes for herself. Sam wanted to save what was left for Dad, so he put it in a small tin. When he closed the tin, it held",
+    "completions": [
+      " one cake.",
+      " two cakes."
+    ],
+    "answer": " one cake."
+  }
+]

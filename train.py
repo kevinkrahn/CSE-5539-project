@@ -131,31 +131,12 @@ def parse_args():
     return args
 
 
-def main():
-    args = parse_args()
-    out_dir = Path(args.out_dir)
-    out_dir.mkdir(parents=True, exist_ok=bool(args.evaluate))
-    logging.basicConfig(
-        filename=out_dir / "train.log", level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(message)s",
-    )
-    checkpoint_path = args.evaluate
-    checkpoint = torch.load(args.evaluate, map_location="cpu", weights_only=False) if args.evaluate else None
-    evaluation_split = args.eval_split
-    if checkpoint:
-        args = argparse.Namespace(**checkpoint["args"])
-    torch.manual_seed(args.seed)
-    data_dir = Path(args.data_dir)
-    dataset = load_from_disk(str(data_dir / "stories"))
-    tokenizer = AutoTokenizer.from_pretrained(data_dir / "tokenizer", local_files_only=True)
-    if checkpoint and evaluation_split == "test" and "test" not in dataset:
-        dataset["test"] = load_from_disk(str(data_dir / "stories" / "test"))
-
+def make_model(args, vocab_size):
     mamba_config = MambaConfig(
         d_model=args.d_model,
         n_layer=args.n_layer,
         d_intermediate=args.d_intermediate,
-        vocab_size=len(tokenizer),
+        vocab_size=vocab_size,
         pad_vocab_size_multiple=1,
         ssm_cfg={
             "layer": "Mamba3",
@@ -178,7 +159,30 @@ def main():
         fused_add_norm=False,
         tie_embeddings=True,
     )
-    model = MambaLMHeadModel(mamba_config).cuda()
+    return MambaLMHeadModel(mamba_config).cuda()
+
+
+def main():
+    args = parse_args()
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=bool(args.evaluate))
+    logging.basicConfig(
+        filename=out_dir / "train.log", level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+    )
+    checkpoint_path = args.evaluate
+    checkpoint = torch.load(args.evaluate, map_location="cpu", weights_only=False) if args.evaluate else None
+    evaluation_split = args.eval_split
+    if checkpoint:
+        args = argparse.Namespace(**checkpoint["args"])
+    torch.manual_seed(args.seed)
+    data_dir = Path(args.data_dir)
+    dataset = load_from_disk(str(data_dir / "stories"))
+    tokenizer = AutoTokenizer.from_pretrained(data_dir / "tokenizer", local_files_only=True)
+    if checkpoint and evaluation_split == "test" and "test" not in dataset:
+        dataset["test"] = load_from_disk(str(data_dir / "stories" / "test"))
+
+    model = make_model(args, len(tokenizer))
 
     log(f"{args.kind}: {sum(p.numel() for p in model.parameters()):,} parameters")
     if checkpoint:

@@ -29,3 +29,9 @@ Begin training: 1 epochs, 35043 updates per epoch, 35043 total updates
 ...
 epoch=1 step=35043 validation_loss=1.7045 perplexity=5.50
 ```
+
+Run tests against a saved checkpoint:
+
+```bash
+uv run test_continuations.py --checkpoint checkpoints/transformer/best.pt
+```
