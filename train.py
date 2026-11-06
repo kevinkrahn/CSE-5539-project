@@ -5,6 +5,7 @@ import logging
 import math
 from functools import partial
 from pathlib import Path
+from shutil import copytree
 
 import numpy as np
 import torch
@@ -124,6 +125,7 @@ def parse_args():
     parser.add_argument("--grad-clip", type=float, default=1.0)
     parser.add_argument("--log-every", type=int, default=100)
     parser.add_argument("--eval-every", type=int, default=500)
+    parser.add_argument("--save-steps", type=int, default=10000)
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--evaluate", help="Evaluate a saved checkpoint")
     parser.add_argument("--eval-split", choices=["validation", "test"], default="validation")
@@ -178,7 +180,8 @@ def main():
     torch.manual_seed(args.seed)
     data_dir = Path(args.data_dir)
     dataset = load_from_disk(str(data_dir / "stories"))
-    tokenizer = AutoTokenizer.from_pretrained(data_dir / "tokenizer", local_files_only=True)
+    tokenizer_dir = Path(checkpoint_path).parent if checkpoint else data_dir / "tokenizer"
+    tokenizer = AutoTokenizer.from_pretrained(tokenizer_dir, local_files_only=True)
     if checkpoint and evaluation_split == "test" and "test" not in dataset:
         dataset["test"] = load_from_disk(str(data_dir / "stories" / "test"))
 
@@ -194,6 +197,8 @@ def main():
         })
         log(f"{evaluation_split}_loss={metrics['loss']:.4f} perplexity={metrics['perplexity']:.2f}")
         return
+
+    copytree(tokenizer_dir, out_dir, dirs_exist_ok=True)
 
     log("Preparing training and validation windows...")
     loader = make_loader(dataset["train"], args, tokenizer.pad_token_id, shuffle=True)
@@ -249,6 +254,12 @@ def main():
                     if value < best_loss:
                         best_loss = value
                         torch.save(state, out_dir / "best.pt")
+
+                if step % args.save_steps == 0:
+                    state = {"model": model.state_dict(), "args": vars(args), "epoch": epoch, "step": step}
+                    path = out_dir / f"checkpoint-{step}.pt"
+                    torch.save(state, path)
+                    log(f"Saved checkpoint: {path}")
 
 
 

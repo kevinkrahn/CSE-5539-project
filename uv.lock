@@ -164,7 +164,7 @@ dependencies = [
 requires-dist = [
     { name = "apache-tvm-ffi", specifier = "==0.1.9" },
     { name = "datasets", specifier = ">=5.1.0" },
-    { name = "flash-attn", url = "https://github.com/fogandfrog/flash-attn-wheels/releases/download/flash-attn-2.8.3.post1-cu12torch2.9-cp313-allarch/flash_attn-2.8.3.post1%2Bcu12torch2.9cxx11abiTRUE-cp313-cp313-linux_x86_64.whl" },
+    { name = "flash-attn", url = "https://github.com/mjun0812/flash-attention-prebuild-wheels/releases/download/v0.9.0/flash_attn-2.8.3%2Bcu128torch2.9-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl" },
     { name = "mamba-ssm", git = "https://github.com/state-spaces/mamba.git" },
     { name = "numpy", specifier = ">=2.5.4" },
     { name = "tokenizers", specifier = ">=0.23.3" },
@@ -246,14 +246,14 @@ wheels = [
 
 [[package]]
 name = "flash-attn"
-version = "2.8.3.post1+cu12torch2.9cxx11abitrue"
-source = { url = "https://github.com/fogandfrog/flash-attn-wheels/releases/download/flash-attn-2.8.3.post1-cu12torch2.9-cp313-allarch/flash_attn-2.8.3.post1%2Bcu12torch2.9cxx11abiTRUE-cp313-cp313-linux_x86_64.whl" }
+version = "2.8.3+cu128torch2.9"
+source = { url = "https://github.com/mjun0812/flash-attention-prebuild-wheels/releases/download/v0.9.0/flash_attn-2.8.3%2Bcu128torch2.9-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl" }
 dependencies = [
     { name = "einops" },
     { name = "torch" },
 ]
 wheels = [
-    { url = "https://github.com/fogandfrog/flash-attn-wheels/releases/download/flash-attn-2.8.3.post1-cu12torch2.9-cp313-allarch/flash_attn-2.8.3.post1%2Bcu12torch2.9cxx11abiTRUE-cp313-cp313-linux_x86_64.whl", hash = "sha256:a86c6687f7b8590068a4f28c6ae087720e536e212d3de1ee5d57e00f943ff1e1" },
+    { url = "https://github.com/mjun0812/flash-attention-prebuild-wheels/releases/download/v0.9.0/flash_attn-2.8.3%2Bcu128torch2.9-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:e2986a39ed28f31263242c5213093c0a830e3dfff1b80e711785845a5a73f529" },
 ]
 
 [package.metadata]
