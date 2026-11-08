@@ -49,7 +49,6 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--checkpoint", required=True)
     parser.add_argument("--tests", default=str(Path(__file__).with_suffix(".json")))
-    parser.add_argument("--data-dir")
     parser.add_argument("--batch-size", type=int, default=64, help="Candidate completions per forward pass")
     args = parser.parse_args()
     if args.batch_size < 1:
@@ -57,9 +56,7 @@ def main():
 
     checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
     config = argparse.Namespace(**checkpoint["args"])
-    tokenizer = AutoTokenizer.from_pretrained(
-        Path(args.data_dir or config.data_dir) / "tokenizer", local_files_only=True,
-    )
+    tokenizer = AutoTokenizer.from_pretrained(Path(args.checkpoint).parent, local_files_only=True)
     model = make_model(config, len(tokenizer))
     model.load_state_dict(checkpoint["model"])
     model.eval()
