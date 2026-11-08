@@ -35,3 +35,53 @@ Run tests against a saved checkpoint:
 ```bash
 uv run test_continuations.py --checkpoint checkpoints/transformer/best.pt
 ```
+
+## Generate controlled stories
+
+`generate_data.py` implements the TinyStories noun/verb/adjective plus random
+features recipe, with an additional memory/tracking factor for this experiment.
+Prompt plans are deterministic; API generation is resumable and each result is
+checked for length, paragraph count, required words, dialogue, repetition, and
+near-duplicates. Rejected drafts are retried and retained for audit.
+
+First inspect prompts without making API calls:
+
+```bash
+python generate_data.py --count 20 --out-dir data/dry-run --dry-run
+```
+
+Generate samples (the default uses the Responses API with structured output):
+
+```bash
+export OPENAI_API_KEY=...
+python generate_data.py --count 10000 --out-dir data/generated --workers 8
+```
+
+The run writes `manifest.json`, `plans.jsonl`, `samples.jsonl`, `rejected.jsonl`,
+`generation.log`, and a factor/acceptance `summary.json`. The terminal progress
+display shows active API requests and retry waits; add `--verbose` to print every
+request-state change. To train on accepted samples, use a
+fresh data directory so a cached SimpleStories dataset is not reused:
+
+```bash
+uv run prepare_data.py \
+  --dataset-path data/generated/samples.jsonl \
+  --data-dir data/generated-tokenized \
+  --validation-stories 1000
+uv run train.py --model transformer --data-dir data/generated-tokenized --out-dir checkpoints/generated-transformer
+uv run train.py --model mamba3 --data-dir data/generated-tokenized --out-dir checkpoints/generated-mamba3
+```
+
+Use `--tracking-probability 0` for a closer reproduction of the paper's base
+recipe, or `1` to require a tracking constraint in every story. Supply a larger
+JSON vocabulary with `--vocabulary`; it must contain non-empty `nouns`, `verbs`,
+and `adjectives` arrays. The bundled 215-word list is a starter for smoke tests;
+use a reviewed list of roughly 1,500 child-level words for the full experiment.
+Keep one generated corpus and tokenizer fixed across architectures so the
+comparison changes only the model.
+
+Run the generator's dependency-free unit tests with:
+
+```bash
+python -m unittest -v test_generate_data.py
+```

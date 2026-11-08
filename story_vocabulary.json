@@ -1,0 +1,30 @@
+{
+  "nouns": [
+    "apple", "arm", "baby", "bag", "ball", "basket", "bear", "bed", "bee", "bell",
+    "bird", "boat", "book", "bottle", "box", "boy", "bread", "bridge", "broom", "bucket",
+    "cake", "car", "cat", "chair", "child", "coat", "cow", "cup", "dad", "day",
+    "dog", "doll", "door", "duck", "egg", "farm", "fish", "flower", "food", "forest",
+    "fox", "friend", "frog", "garden", "girl", "goat", "grass", "hat", "hill", "home",
+    "horse", "house", "jar", "kitten", "lake", "lamp", "leaf", "lion", "milk", "mom",
+    "moon", "mouse", "nest", "park", "pear", "pig", "rabbit", "rain", "river", "road",
+    "rock", "room", "rope", "school", "sheep", "shoe", "sky", "snow", "sock", "spoon",
+    "star", "stick", "stone", "storm", "sun", "table", "toy", "train", "tree", "turtle",
+    "water", "wind", "window", "wing", "yard"
+  ],
+  "verbs": [
+    "ask", "bake", "bring", "build", "call", "carry", "catch", "clean", "climb", "close",
+    "come", "cook", "dance", "dig", "draw", "drink", "drop", "eat", "fall", "find",
+    "fly", "give", "grow", "help", "hide", "hold", "hop", "hug", "jump", "kick",
+    "laugh", "look", "make", "move", "open", "paint", "pick", "play", "pour", "pull",
+    "push", "read", "ride", "run", "say", "see", "share", "sing", "sit", "sleep",
+    "smile", "stand", "swim", "take", "talk", "throw", "touch", "walk", "wash", "wave"
+  ],
+  "adjectives": [
+    "angry", "bad", "big", "blue", "brave", "bright", "brown", "busy", "clean", "closed",
+    "cold", "dark", "dirty", "dry", "empty", "fast", "full", "funny", "gentle", "good",
+    "green", "happy", "hard", "helpful", "hot", "kind", "large", "little", "long", "loud",
+    "messy", "new", "nice", "old", "open", "orange", "pink", "pretty", "quiet", "quick",
+    "red", "round", "sad", "safe", "scared", "short", "shy", "silly", "slow", "small",
+    "soft", "sweet", "tall", "tiny", "tired", "warm", "wet", "white", "wide", "yellow"
+  ]
+}

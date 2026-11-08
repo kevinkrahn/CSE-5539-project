@@ -1,4 +1,6 @@
 import argparse
+import hashlib
+import json
 import os
 import random
 from pathlib import Path
@@ -47,16 +49,49 @@ def tokenize_stories(stories, tokenizer):
     return stories.map(encode, batched=True, remove_columns=["story"])
 
 
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def prepare_data(args, include_test=True):
     path = Path(args.data_dir)
     data_path, tokenizer_path = path / "stories", path / "tokenizer"
     dataset_name = "SimpleStories/SimpleStories"
+    dataset_path = getattr(args, "dataset_path", None)
+    if dataset_path:
+        dataset_path = Path(dataset_path).resolve()
+        source = {"path": str(dataset_path), "sha256": file_sha256(dataset_path)}
+    else:
+        source = {"huggingface_dataset": dataset_name}
+    source_path = path / "source.json"
     if (data_path / "dataset_dict.json").exists() and (tokenizer_path / "tokenizer.json").exists():
+        if source_path.exists():
+            cached_source = json.loads(source_path.read_text(encoding="utf-8"))
+            if cached_source != source:
+                raise ValueError(
+                    f"Cached data in {path} was prepared from a different source; use a new --data-dir"
+                )
+        elif dataset_path:
+            raise ValueError(
+                f"Cached data in {path} has no source metadata; use a new --data-dir for --dataset-path"
+            )
         print(f"Using cached tokenizer and stories: {path}")
         dataset = load_from_disk(str(data_path))
         tokenizer = AutoTokenizer.from_pretrained(tokenizer_path, local_files_only=True)
     else:
-        raw = load_dataset(dataset_name, split="train").select_columns(["story"])
+        if dataset_path:
+            raw = load_dataset("json", data_files=str(dataset_path), split="train").select_columns(["story"])
+        else:
+            raw = load_dataset(dataset_name, split="train").select_columns(["story"])
+        if len(raw) <= args.validation_stories:
+            raise ValueError(
+                f"Dataset has {len(raw)} stories but --validation-stories is {args.validation_stories}; "
+                "at least one training story is required"
+            )
         validation = sorted(random.Random(args.data_seed).sample(range(len(raw)), args.validation_stories))
         excluded = set(validation)
         train = [index for index in range(len(raw)) if index not in excluded][:args.max_train_stories]
@@ -67,7 +102,9 @@ def prepare_data(args, include_test=True):
                                for split, stories in {"train": training, "validation": held_out}.items()})
         dataset.save_to_disk(str(data_path))
         tokenizer.save_pretrained(tokenizer_path)
-    if include_test and "test" not in dataset:
+        path.mkdir(parents=True, exist_ok=True)
+        source_path.write_text(json.dumps(source, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    if include_test and not dataset_path and "test" not in dataset:
         test_path = data_path / "test"
         if test_path.exists():
             dataset["test"] = load_from_disk(str(test_path))
@@ -81,6 +118,10 @@ def prepare_data(args, include_test=True):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", default="data/")
+    parser.add_argument(
+        "--dataset-path", type=Path,
+        help="Local JSON or JSONL file containing a 'story' field (for generated data)",
+    )
     parser.add_argument("--vocab-size", type=int, default=8192)
     parser.add_argument("--max-train-stories", type=int, help="Default: all data (minus validation)")
     parser.add_argument("--validation-stories", type=int, default=2000)
