@@ -50,6 +50,7 @@ def main():
     parser.add_argument("--checkpoint", required=True)
     parser.add_argument("--tests", default=str(Path(__file__).with_suffix(".json")))
     parser.add_argument("--batch-size", type=int, default=64, help="Candidate completions per forward pass")
+    parser.add_argument("--output", type=str, default="predictions.json", help="Path to save the output results")
     args = parser.parse_args()
     if args.batch_size < 1:
         parser.error("--batch-size must be positive")
@@ -63,12 +64,29 @@ def main():
     rows = json.loads(Path(args.tests).read_text())
     all_scores = score_completions(model, tokenizer, rows, args.batch_size)
     correct = 0
+    
+    results = []
     for index, (row, scores) in enumerate(zip(rows, all_scores), start=1):
         prediction = row["completions"][scores.index(max(scores))]
         passed = prediction == row["answer"]
         correct += passed
+        
+        results.append({
+            "index": index,
+            "prompt": row.get("prompt", ""),
+            "predicted": prediction.strip(),
+            "expected": row["answer"].strip(),
+            "passed": passed
+        })
         print(f"{index}: {'PASS' if passed else 'FAIL'} predicted={prediction.strip()!r} expected={row['answer'].strip()!r}")
+        
     print(f"Accuracy: {correct}/{len(rows)} ({correct / len(rows):.1%})")
+    
+    output_path = Path(args.output)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(output_path, "w") as f:
+        json.dump(results, f, indent=4)
+    print(f"\nSaved detailed predictions to {output_path.absolute()}")
 
 
 if __name__ == "__main__":
