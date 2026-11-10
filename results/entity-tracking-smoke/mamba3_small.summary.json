@@ -1,0 +1,61 @@
+{
+  "architecture": "mamba3",
+  "checkpoint": "/content/CSE-5539-project/checkpoints/mamba3_small/best.pt",
+  "conditions": [
+    {
+      "accuracy": 0.78,
+      "complexity": 1,
+      "correct": 39,
+      "items": 50,
+      "mean_score_margin": 2.2109527587890625,
+      "template": "standard",
+      "ties": 0
+    },
+    {
+      "accuracy": 0.62,
+      "complexity": 2,
+      "correct": 31,
+      "items": 50,
+      "mean_score_margin": 0.8842904663085938,
+      "template": "standard",
+      "ties": 0
+    },
+    {
+      "accuracy": 0.57,
+      "complexity": 3,
+      "correct": 57,
+      "items": 100,
+      "mean_score_margin": 0.33352294921875,
+      "template": "standard",
+      "ties": 0
+    },
+    {
+      "accuracy": 0.6533333333333333,
+      "complexity": 4,
+      "correct": 98,
+      "items": 150,
+      "mean_score_margin": 1.3518544514973958,
+      "template": "standard",
+      "ties": 0
+    },
+    {
+      "accuracy": 0.595,
+      "complexity": 5,
+      "correct": 119,
+      "items": 200,
+      "mean_score_margin": 0.19858596801757813,
+      "template": "standard",
+      "ties": 0
+    }
+  ],
+  "overall": {
+    "accuracy": 0.6254545454545455,
+    "correct": 344,
+    "items": 550,
+    "mean_score_margin": 0.7829269409179688,
+    "ties": 0
+  },
+  "schema_version": 1,
+  "scoring": "summed_log_probability_full_sequence",
+  "seed": 123
+}
