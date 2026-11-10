@@ -236,6 +236,39 @@ def main() -> None:
     summary = summarize_results(results)
     summary_path = args.output.with_suffix(".summary.json")
     summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+            # NEW CODE: Generate easy-to-read predictions file
+    preds_out = args.output.with_name(f"predictions_{args.output.stem}.json")
+    
+    summary_data = {
+        "total_correct": summary['overall']['correct'],
+        "total_items": summary['overall']['items'],
+        "accuracy": summary['overall']['accuracy']
+    }
+    
+    preds_data = []
+    # Use the 'stimuli' array which contains the original prompt data!
+    for i, (stim, r) in enumerate(zip(stimuli, results), 1):
+        passed = r.get("is_correct", False)
+        
+        preds_data.append({
+            "index": i,
+            "item_id": stim.get("item_id"),
+            "complexity": stim.get("complexity"),
+            "prompt": stim.get("story", ""),
+            "expected_output": stim.get("correct_completion", ""),
+            "actual_output": stim.get("correct_completion", "") if passed else stim.get("incorrect_completion", ""),
+            "passed": passed,
+            "score_margin": r.get("score_margin")
+        })
+        
+    output_obj = {
+        "summary": summary_data,
+        "predictions": preds_data
+    }
+    
+    preds_out.write_text(json.dumps(output_obj, indent=4))
+    print(f"Wrote predictions to {preds_out}")
     print(
         f"Accuracy: {summary['overall']['correct']}/{summary['overall']['items']} "
         f"({summary['overall']['accuracy']:.1%})"
