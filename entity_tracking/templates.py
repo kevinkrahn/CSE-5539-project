@@ -22,9 +22,21 @@ CONNECTIVES = ["Then", "After that,", "Next,", "Soon,", "A little later,", "Late
                "A moment later,", "Before long,", "After a while,", "Quickly,", "Carefully,",
                "With a smile,", "Without a word,", "Right after that,"]
 
-# Fillers that fit any scenario: only the character's own actions and feelings, never the
-# setting, weather or time of day (those go in each scenario's own fillers). Fillers never
-# mention containers, objects or other people (who could be mistaken for "she"/"he").
+# Tags. A template may start with "[tag ...]": it is used only in stories that have all those
+# tags. A story's tags are its scenario's tags plus its opener's tags. "dst:feature" requires
+# every container in the story to have that feature (every container fills {dst} in some
+# rotation of the story). Untagged templates fit everywhere.
+TAGS = {"indoor", "outdoor", "day", "night", "sunny", "rainy", "snowy", "water"}
+CONTAINERS = {
+    "box": "opens lid", "drawer": "opens", "bag": "opens", "chest": "opens lid", "closet": "opens",
+    "backpack": "opens", "jar": "opens lid", "trunk": "opens lid", "tin": "opens lid",
+    "toolbox": "opens lid", "locker": "opens", "suitcase": "opens", "case": "opens", "pot": "lid",
+    "basket": "", "bucket": "", "bowl": "", "cart": "", "cup": "", "boat": "", "net": "",
+    "sack": "", "crate": "", "nest": "",
+}
+
+# Shared fillers, added to every scenario's own fillers. They never mention containers,
+# objects or other people (who could be mistaken for "she"/"he").
 FILLERS = [
     "{Ag} yawned and stretched {pos} arms.",
     "{Ag} hummed a happy song.",
@@ -38,7 +50,6 @@ FILLERS = [
     "{Ag} rubbed {pos} eyes.",
     "{Ag} took a sip of water.",
     "{Ag} tapped {pos} foot.",
-    "{Ag} thought about dinner.",
     "{Ag} stopped to listen for a moment.",
     "{Ag} felt a little tired.",
     "{Ag} looked around and smiled.",
@@ -48,38 +59,50 @@ FILLERS = [
     "{Ag} sighed happily.",
     "{Ag} wondered what to do next.",
     "{Ag} stretched {pos} legs.",
-    "{Ag} felt calm.",
     "{Ag} took a short break.",
     "{Ag} closed {pos} eyes for a second.",
     "{Ag} danced a little.",
-    "{Ag} sang a few words of a song.",
-    "{Ag} let out a long breath.",
     "{Ag} nodded slowly.",
     "{Ag} grinned.",
-    "{Ag} rubbed {pos} hands together.",
     "{Ag} thought for a moment.",
-    "{Ag} felt very pleased.",
-    "{Ag} shrugged.",
-    "{Ag} blinked a few times.",
-    "{Ag} tilted {pos} head.",
-    "{Ag} felt a bit hungry.",
     "{Ag} remembered a funny joke and laughed.",
-    "{Ag} cleared {pos} throat.",
-    "{Ag} felt excited.",
+    "{Ag} felt a bit hungry.",
+    "[indoor] Somewhere, a door creaked.",
+    "[indoor] A clock ticked somewhere nearby.",
+    "[indoor day] Sunlight came in through the window.",
+    "[indoor rainy] Rain tapped on the window.",
+    "[indoor rainy] Thunder rumbled far away.",
+    "[indoor snowy] Snow fell softly outside the window.",
+    "[indoor night] The moon shone through the window.",
+    "[outdoor] A gentle breeze came by.",
+    "[outdoor] A fly buzzed past.",
+    "[outdoor day] Birds sang high in the sky.",
+    "[outdoor day] A butterfly fluttered by.",
+    "[outdoor day] The sun peeked out from behind a cloud.",
+    "[outdoor sunny] The sun was warm and bright.",
+    "[outdoor night] Crickets chirped in the dark.",
+    "[outdoor night] Stars twinkled overhead.",
+    "[outdoor rainy] Raindrops pattered on the ground.",
+    "[outdoor snowy] Snowflakes drifted down.",
+    "[water] Little waves splashed nearby.",
+    "[water] The water sparkled.",
+    "[sunny] It was a warm and pleasant day.",
 ]
 
 ALL_SCENARIOS = {
     "bedroom": {
+        "tags": "indoor",
         "containers": ["box", "drawer", "basket", "bag", "chest", "closet"],
         "objects": ["book", "ball", "toy", "letter", "key", "ring", "hat", "note", "coin", "map"],
-        "openers": ["{A} was cleaning {A_pos} room.", "One rainy day, {A} decided to clean {A_pos} room."],
+        "openers": ["{A} was cleaning {A_pos} room.", "[rainy] One rainy day, {A} decided to clean {A_pos} room."],
         "openers_two": ["{A} and {A_pos} {rel} {B} decided to clean their room.",
-                        "One rainy day, {A} and {A_pos} {rel} {B} had to clean their room."],
+                        "[rainy] One rainy day, {A} and {A_pos} {rel} {B} had to clean their room."],
         "scenes": ["In the room, there was {list}.", "Next to the bed, there was {list}."],
-        "fillers": ["Rain tapped on the window.", "{Ag} looked out the window at the rain.",
-                    "Outside, a dog barked."],
+        "fillers": ["[rainy] {Ag} looked out the window at the rain.", "Outside, a dog barked.",
+                    "{Ag} folded a blanket on the bed."],
     },
     "beach": {
+        "tags": "outdoor day sunny water",
         "containers": ["bucket", "bag", "basket", "backpack", "box"],
         "objects": ["shell", "stone", "ball", "map", "hat", "feather", "pebble", "coin"],
         "openers": ["{A} went to the beach on a sunny day.", "One sunny morning, {A} spent the day at the beach."],
@@ -87,9 +110,10 @@ ALL_SCENARIOS = {
                         "One sunny morning, {A} and {A_pos} {rel} {B} spent the day at the beach."],
         "scenes": ["{A} had brought {list}.", "On the sand, there was {list}."],
         "fillers": ["The waves splashed on the sand.", "A bird flew over the water.",
-                    "{Ag} dipped {pos} toes in the cool water.", "The sun was warm and bright."],
+                    "{Ag} dipped {pos} toes in the cool water.", "Seashells glittered along the shore."],
     },
     "kitchen": {
+        "tags": "indoor",
         "containers": ["jar", "bowl", "pot", "basket", "box", "bag"],
         "objects": ["spoon", "apple", "cookie", "key", "ring", "coin", "note", "button"],
         "openers": ["{A} was busy in the kitchen.", "{A} wanted to bake something special."],
@@ -99,15 +123,17 @@ ALL_SCENARIOS = {
         "fillers": ["The kitchen smelled sweet and warm.", "The clock on the wall ticked softly."],
     },
     "attic": {
+        "tags": "indoor",
         "containers": ["chest", "box", "trunk", "basket", "bag", "jar"],
         "objects": ["map", "key", "coin", "letter", "locket", "crystal", "gem", "book", "feather", "compass"],
-        "openers": ["{A} climbed up to the old attic.", "One rainy day, {A} decided to explore the dusty attic."],
+        "openers": ["{A} climbed up to the old attic.", "[rainy] One rainy day, {A} decided to explore the dusty attic."],
         "openers_two": ["{A} and {A_pos} {rel} {B} were exploring the old attic.",
-                        "One rainy day, {A} and {A_pos} {rel} {B} climbed up to the dusty attic."],
+                        "[rainy] One rainy day, {A} and {A_pos} {rel} {B} climbed up to the dusty attic."],
         "scenes": ["In the attic, there was {list}.", "In the corner, there was {list}."],
         "fillers": ["A cold wind blew through the window.", "Dust danced in the light from the window."],
     },
     "school": {
+        "tags": "indoor day",
         "containers": ["backpack", "bag", "box", "drawer", "basket"],
         "objects": ["book", "pen", "note", "ball", "map", "apple", "letter", "key"],
         "openers": ["{A} was getting ready for school.", "It was the first day of school, and {A} was getting ready."],
@@ -117,6 +143,7 @@ ALL_SCENARIOS = {
         "fillers": ["The bus would come soon.", "The morning sun lit up the room."],
     },
     "forest": {
+        "tags": "outdoor day",
         "containers": ["basket", "bag", "backpack", "bucket", "jar", "box"],
         "objects": ["flower", "stone", "feather", "shell", "seed", "pebble", "gem", "map"],
         "openers": ["{A} went for a walk in the woods.", "On a bright morning, {A} went to explore the forest."],
@@ -124,9 +151,10 @@ ALL_SCENARIOS = {
                         "On a bright morning, {A} and {A_pos} {rel} {B} went to explore the forest."],
         "scenes": ["{A} had brought {list}.", "On the path, there was {list}."],
         "fillers": ["The leaves were green and soft.", "The path was soft and green.",
-                    "A soft wind blew through the trees.", "Birds sang high in the sky."],
+                    "A soft wind blew through the trees.", "A squirrel ran up a tall tree."],
     },
     "garden": {
+        "tags": "outdoor day",
         "containers": ["bucket", "basket", "pot", "bag", "box", "jar"],
         "objects": ["seed", "flower", "stone", "apple", "ball", "pebble", "coin", "key"],
         "openers": ["{A} was working in the garden.", "On a warm afternoon, {A} played in the garden."],
@@ -136,6 +164,7 @@ ALL_SCENARIOS = {
         "fillers": ["The tall grass swayed in the wind.", "A butterfly landed nearby."],
     },
     "playroom": {
+        "tags": "indoor",
         "containers": ["box", "basket", "chest", "bag", "drawer", "backpack"],
         "objects": ["toy", "ball", "doll", "kite", "book", "robot", "bell", "ribbon"],
         "openers": ["{A} was playing in the playroom.", "After lunch, {A} wanted to play inside."],
@@ -145,15 +174,17 @@ ALL_SCENARIOS = {
         "fillers": ["The room was bright and cheerful.", "{Ag} laughed at a funny idea."],
     },
     "camping": {
+        "tags": "outdoor",
         "containers": ["backpack", "bag", "bucket", "box", "basket", "pot"],
         "objects": ["map", "flashlight", "compass", "lantern", "spoon", "cup", "stone", "whistle"],
-        "openers": ["{A} went camping in the woods.", "One summer night, {A} set up a tent in the woods."],
+        "openers": ["{A} went camping in the woods.", "[night] One summer night, {A} set up a tent in the woods."],
         "openers_two": ["{A} and {A_pos} {rel} {B} went camping in the woods.",
-                        "One summer night, {A} and {A_pos} {rel} {B} set up a tent in the woods."],
+                        "[night] One summer night, {A} and {A_pos} {rel} {B} set up a tent in the woods."],
         "scenes": ["{A} had packed {list}.", "{A} put {list} inside the tent."],
-        "fillers": ["The fire crackled softly.", "An owl hooted in the dark."],
+        "fillers": ["The fire crackled softly.", "[night] An owl hooted in the dark.", "Pine needles crunched underfoot."],
     },
     "party": {
+        "tags": "indoor",
         "containers": ["box", "bag", "basket", "bowl", "jar"],
         "objects": ["cookie", "ribbon", "hat", "apple", "bell", "button", "ring", "note"],
         "openers": ["{A} was getting ready for a party.", "It was a special day, and {A} was planning a party."],
@@ -163,6 +194,7 @@ ALL_SCENARIOS = {
         "fillers": ["Music played in the background.", "Colorful balloons floated near the ceiling."],
     },
     "farm": {
+        "tags": "outdoor day",
         "containers": ["bucket", "basket", "cart", "box", "bag"],
         "objects": ["apple", "egg", "feather", "seed", "stone", "carrot", "bell", "hat"],
         "openers": ["{A} was helping on the farm.", "Early in the morning, {A} went to feed the animals."],
@@ -172,6 +204,7 @@ ALL_SCENARIOS = {
         "fillers": ["A cow mooed in the field.", "The chickens ran around the yard."],
     },
     "library": {
+        "tags": "indoor",
         "containers": ["box", "bag", "drawer", "basket", "backpack"],
         "objects": ["book", "letter", "note", "map", "pen", "key", "coin", "photo"],
         "openers": ["{A} spent the afternoon at the library.", "{A} went to the library after school."],
@@ -181,6 +214,7 @@ ALL_SCENARIOS = {
         "fillers": ["The library was very quiet.", "Only the clock made a sound."],
     },
     "park": {
+        "tags": "outdoor day",
         "containers": ["bag", "basket", "backpack", "bucket", "box"],
         "objects": ["ball", "kite", "apple", "flower", "stone", "hat", "cookie", "feather"],
         "openers": ["{A} went to the park after lunch.", "It was a bright day, so {A} went to the park."],
@@ -190,6 +224,7 @@ ALL_SCENARIOS = {
         "fillers": ["Children laughed on the swings.", "A dog chased its tail."],
     },
     "castle": {
+        "tags": "indoor",
         "containers": ["chest", "box", "trunk", "basket", "jar", "bag"],
         "objects": ["crown", "key", "gem", "coin", "ring", "map", "sword", "crystal"],
         "openers": ["{A} lived in a big castle on a hill.", "One day, {A} explored the old castle."],
@@ -199,6 +234,7 @@ ALL_SCENARIOS = {
         "fillers": ["The torches flickered on the walls.", "A flag waved on the tower."],
     },
     "ship": {
+        "tags": "outdoor water",
         "containers": ["chest", "box", "bag", "trunk", "bucket"],
         "objects": ["map", "coin", "gem", "key", "compass", "ring", "shell", "rope"],
         "openers": ["{A} sailed across the sea on a pirate ship.", "{A} was the captain of a small ship."],
@@ -208,6 +244,7 @@ ALL_SCENARIOS = {
         "fillers": ["The waves rocked the ship.", "A seagull cried above the sails."],
     },
     "toyshop": {
+        "tags": "indoor",
         "containers": ["box", "basket", "bag", "jar", "drawer"],
         "objects": ["puzzle", "ball", "doll", "robot", "kite", "button", "ribbon", "bell"],
         "openers": ["{A} worked in a little toy shop.", "{A} visited the toy shop in town."],
@@ -217,6 +254,7 @@ ALL_SCENARIOS = {
         "fillers": ["The shop was bright and cheerful.", "A little tune played in the shop."],
     },
     "picnic": {
+        "tags": "outdoor day sunny",
         "containers": ["basket", "bag", "box", "bowl", "jar"],
         "objects": ["apple", "cookie", "spoon", "cake", "pie", "flower", "ball", "cup"],
         "openers": ["{A} went on a picnic by the river.", "On a sunny day, {A} had a picnic on the hill."],
@@ -226,6 +264,7 @@ ALL_SCENARIOS = {
         "fillers": ["The river sparkled in the sun.", "Ants marched across the grass."],
     },
     "winter": {
+        "tags": "outdoor snowy",
         "containers": ["box", "bag", "basket", "backpack", "bucket"],
         "objects": ["hat", "scarf", "ball", "cookie", "stone", "button", "bell", "carrot"],
         "openers": ["Snow fell all night, and {A} woke up early.", "{A} went outside to play in the snow."],
@@ -235,6 +274,7 @@ ALL_SCENARIOS = {
         "fillers": ["The snow sparkled in the light.", "{Ag} shivered in the cold."],
     },
     "bakery": {
+        "tags": "indoor",
         "containers": ["jar", "bowl", "box", "basket", "tin", "bag"],
         "objects": ["cookie", "muffin", "cupcake", "spoon", "apple", "egg", "ribbon", "coin"],
         "openers": ["{A} helped out at the bakery.", "Early in the morning, {A} went to the bakery."],
@@ -244,6 +284,7 @@ ALL_SCENARIOS = {
         "fillers": ["The bakery smelled of warm bread.", "Flour drifted through the air."],
     },
     "classroom": {
+        "tags": "indoor day",
         "containers": ["backpack", "box", "drawer", "basket", "bag", "cup"],
         "objects": ["pencil", "crayon", "book", "ruler", "note", "apple", "sticker", "notebook"],
         "openers": ["{A} got to the classroom early.", "{A} stayed in the classroom after the bell."],
@@ -253,6 +294,7 @@ ALL_SCENARIOS = {
         "fillers": ["The classroom was empty and quiet.", "Chalk dust floated in the sunlight."],
     },
     "garage": {
+        "tags": "indoor",
         "containers": ["toolbox", "box", "bucket", "drawer", "bag", "jar"],
         "objects": ["hammer", "nail", "key", "rope", "brush", "flashlight", "glove", "ball"],
         "openers": ["{A} was fixing a bike in the garage.", "On Saturday, {A} decided to tidy the garage."],
@@ -262,6 +304,7 @@ ALL_SCENARIOS = {
         "fillers": ["The garage smelled of oil and dust.", "A bike leaned against the wall."],
     },
     "pond": {
+        "tags": "outdoor day water",
         "containers": ["bucket", "jar", "basket", "bag", "boat", "net"],
         "objects": ["frog", "stone", "feather", "stick", "shell", "pebble", "flower", "leaf"],
         "openers": ["{A} spent the afternoon by the pond.", "On a cool morning, {A} walked down to the pond."],
@@ -271,6 +314,7 @@ ALL_SCENARIOS = {
         "fillers": ["Ducks swam across the pond.", "Dragonflies zipped over the water."],
     },
     "market": {
+        "tags": "outdoor day",
         "containers": ["basket", "bag", "box", "cart", "sack", "crate"],
         "objects": ["apple", "banana", "carrot", "potato", "onion", "egg", "lemon", "coin"],
         "openers": ["{A} went to the market with a long list.", "On Sunday, {A} walked to the busy market."],
@@ -280,6 +324,7 @@ ALL_SCENARIOS = {
         "fillers": ["The market was loud and busy.", "The smell of fresh bread filled the air."],
     },
     "treehouse": {
+        "tags": "outdoor",
         "containers": ["box", "basket", "bucket", "bag", "jar", "chest"],
         "objects": ["map", "rope", "flashlight", "book", "ball", "whistle", "toy", "key"],
         "openers": ["{A} climbed up to the treehouse.", "After school, {A} hurried to the treehouse."],
@@ -289,15 +334,17 @@ ALL_SCENARIOS = {
         "fillers": ["The branches swayed gently.", "Leaves rustled around the treehouse."],
     },
     "lighthouse": {
+        "tags": "indoor water",
         "containers": ["chest", "box", "bag", "bucket", "trunk", "basket"],
         "objects": ["lantern", "map", "key", "rope", "shell", "coin", "compass", "telescope"],
-        "openers": ["{A} lived in a lighthouse by the sea.", "One stormy night, {A} climbed the lighthouse stairs."],
+        "openers": ["{A} lived in a lighthouse by the sea.", "[night rainy] One stormy night, {A} climbed the lighthouse stairs."],
         "openers_two": ["{A} and {A_pos} {rel} {B} lived in a lighthouse by the sea.",
-                        "One stormy night, {A} and {A_pos} {rel} {B} climbed the lighthouse stairs."],
+                        "[night rainy] One stormy night, {A} and {A_pos} {rel} {B} climbed the lighthouse stairs."],
         "scenes": ["At the top of the stairs, there was {list}.", "{A} kept {list} by the big window."],
         "fillers": ["The light turned slowly above.", "Waves crashed against the rocks below."],
     },
     "spaceship": {
+        "tags": "",
         "containers": ["box", "bag", "drawer", "chest", "jar", "locker"],
         "objects": ["rock", "crystal", "map", "robot", "key", "helmet", "gem", "battery"],
         "openers": ["{A} was an astronaut on a big spaceship.", "{A} floated through the spaceship, ready to work."],
@@ -307,6 +354,7 @@ ALL_SCENARIOS = {
         "fillers": ["Stars twinkled outside the window.", "The spaceship hummed quietly."],
     },
     "cave": {
+        "tags": "",
         "containers": ["chest", "pot", "bag", "box", "jar", "basket"],
         "objects": ["gem", "coin", "crown", "ring", "sword", "egg", "crystal", "key"],
         "openers": ["{A} crept into a dark cave.", "One day, {A} found the entrance to a secret cave."],
@@ -316,6 +364,7 @@ ALL_SCENARIOS = {
         "fillers": ["Water dripped from the ceiling.", "The cave was dark and cool."],
     },
     "tower": {
+        "tags": "indoor",
         "containers": ["jar", "box", "chest", "bag", "pot", "drawer"],
         "objects": ["wand", "potion", "crystal", "feather", "key", "book", "ring", "stone"],
         "openers": ["{A} was learning magic in an old tower.", "{A} climbed the stairs of the magic tower."],
@@ -325,6 +374,7 @@ ALL_SCENARIOS = {
         "fillers": ["Sparks floated in the air.", "Strange symbols glowed on the walls."],
     },
     "birthday": {
+        "tags": "indoor",
         "containers": ["box", "bag", "basket", "bowl", "jar"],
         "objects": ["candle", "ribbon", "balloon", "card", "cupcake", "hat", "toy", "button"],
         "openers": ["It was {A_pos} birthday, and {A} was very excited.", "{A} was helping to set up a birthday party."],
@@ -334,15 +384,17 @@ ALL_SCENARIOS = {
         "fillers": ["Streamers hung from the ceiling.", "Everyone would arrive soon."],
     },
     "livingroom": {
+        "tags": "indoor",
         "containers": ["box", "basket", "drawer", "bag", "chest", "closet"],
         "objects": ["puzzle", "book", "sock", "ball", "toy", "marble", "crayon", "remote"],
-        "openers": ["It was raining, so {A} stayed in the living room.", "{A} wanted to tidy the living room."],
-        "openers_two": ["It was raining, so {A} and {A_pos} {rel} {B} stayed in the living room.",
+        "openers": ["[rainy] It was raining, so {A} stayed in the living room.", "{A} wanted to tidy the living room."],
+        "openers_two": ["[rainy] It was raining, so {A} and {A_pos} {rel} {B} stayed in the living room.",
                         "{A} and {A_pos} {rel} {B} wanted to tidy the living room."],
         "scenes": ["Next to the sofa, there was {list}.", "{A} saw {list} by the fireplace."],
-        "fillers": ["Rain drummed on the roof.", "The fire crackled in the fireplace."],
+        "fillers": ["[rainy] Rain drummed on the roof.", "The fire crackled in the fireplace."],
     },
     "harbor": {
+        "tags": "outdoor day water",
         "containers": ["bucket", "net", "box", "bag", "boat", "basket"],
         "objects": ["fish", "shell", "rope", "hook", "stone", "coin", "map", "hat"],
         "openers": ["{A} went fishing at the harbor.", "Early one morning, {A} walked down to the harbor."],
@@ -352,6 +404,7 @@ ALL_SCENARIOS = {
         "fillers": ["Seagulls called over the water.", "Little waves splashed against the dock."],
     },
     "mountain": {
+        "tags": "outdoor day",
         "containers": ["backpack", "bag", "basket", "bucket", "box"],
         "objects": ["map", "compass", "rock", "flower", "feather", "apple", "whistle", "stone"],
         "openers": ["{A} went hiking up a mountain.", "On a clear morning, {A} started up the mountain trail."],
@@ -361,6 +414,7 @@ ALL_SCENARIOS = {
         "fillers": ["The view from the trail was amazing.", "Clouds drifted below the peak."],
     },
     "playground": {
+        "tags": "outdoor day",
         "containers": ["bucket", "box", "bag", "basket", "cup"],
         "objects": ["shovel", "ball", "car", "truck", "stone", "shell", "toy", "stick"],
         "openers": ["{A} went to the playground after school.", "On a sunny afternoon, {A} played in the sandbox."],
@@ -370,6 +424,7 @@ ALL_SCENARIOS = {
         "fillers": ["Kids shouted happily on the slide.", "The swings creaked back and forth."],
     },
     "cottage": {
+        "tags": "indoor",
         "containers": ["box", "drawer", "basket", "chest", "closet", "jar"],
         "objects": ["button", "ring", "letter", "photo", "key", "spoon", "coin", "locket"],
         "openers": ["{A} spent the weekend at an old cottage.", "{A} arrived at a little cottage in the hills."],
@@ -379,6 +434,7 @@ ALL_SCENARIOS = {
         "fillers": ["The old floor creaked softly.", "A kettle whistled in the kitchen."],
     },
     "artroom": {
+        "tags": "indoor",
         "containers": ["box", "jar", "drawer", "bag", "basket", "cup"],
         "objects": ["brush", "crayon", "pencil", "sticker", "ribbon", "button", "feather", "shell"],
         "openers": ["{A} was making a picture in the art room.", "{A} spent the morning painting in the art room."],
@@ -388,6 +444,7 @@ ALL_SCENARIOS = {
         "fillers": ["Bright paintings hung on the walls.", "The room smelled of paint."],
     },
     "musicroom": {
+        "tags": "indoor",
         "containers": ["box", "bag", "drawer", "basket", "chest", "case"],
         "objects": ["flute", "bell", "drum", "whistle", "ribbon", "book", "toy", "coin"],
         "openers": ["{A} went to the music room to practice.", "After lunch, {A} played songs in the music room."],
@@ -397,6 +454,7 @@ ALL_SCENARIOS = {
         "fillers": ["A soft melody filled the room.", "{Ag} tapped out a little rhythm."],
     },
     "laundry": {
+        "tags": "indoor",
         "containers": ["basket", "drawer", "bag", "closet", "box"],
         "objects": ["sock", "shirt", "hat", "scarf", "glove", "button", "ribbon", "belt"],
         "openers": ["{A} was folding the laundry.", "It was laundry day, and {A} had a lot to do."],
@@ -406,6 +464,7 @@ ALL_SCENARIOS = {
         "fillers": ["The washing machine rumbled.", "Everything smelled clean and fresh."],
     },
     "lab": {
+        "tags": "indoor",
         "containers": ["jar", "box", "drawer", "cup", "bowl", "bag"],
         "objects": ["coin", "crystal", "rock", "battery", "feather", "seed", "shell", "leaf"],
         "openers": ["{A} was doing a science project.", "{A} spent the afternoon in the science lab."],
@@ -415,6 +474,7 @@ ALL_SCENARIOS = {
         "fillers": ["Something bubbled in a glass tube.", "{Ag} wrote a few notes in a notebook."],
     },
     "train": {
+        "tags": "",
         "containers": ["bag", "suitcase", "backpack", "box", "basket"],
         "objects": ["ticket", "book", "apple", "map", "sandwich", "hat", "toy", "coin"],
         "openers": ["{A} was going on a long train trip.", "{A} sat by the window of a busy train."],
@@ -424,6 +484,7 @@ ALL_SCENARIOS = {
         "fillers": ["The train rattled along the tracks.", "Fields rushed past the window."],
     },
     "fairygarden": {
+        "tags": "outdoor",
         "containers": ["basket", "pot", "jar", "nest", "bowl", "box"],
         "objects": ["flower", "seed", "acorn", "feather", "pebble", "berry", "shell", "ring"],
         "openers": ["{A} built a tiny fairy garden.", "{A} found a magical garden behind the old wall."],
@@ -433,6 +494,7 @@ ALL_SCENARIOS = {
         "fillers": ["Fireflies glowed in the grass.", "The garden seemed to sparkle."],
     },
     "zoo": {
+        "tags": "outdoor day",
         "containers": ["bucket", "bag", "basket", "box", "backpack"],
         "objects": ["map", "banana", "apple", "hat", "ticket", "carrot", "ball", "feather"],
         "openers": ["{A} spent the day at the zoo.", "On a sunny morning, {A} visited the zoo."],
@@ -558,12 +620,12 @@ ALL_EVENTS = {
     "look": [
         "{Ag} looked inside the {dst}, but {pro} left it alone.",
         "{Ag} peeked inside the {dst} and smiled.",
-        "{Ag} opened the {dst} and looked inside.",
+        "[dst:opens] {Ag} opened the {dst} and looked inside.",
         "The {dst} was a little dusty.",
         "{Ag} looked at the {dst} for a moment.",
         "{Ag} glanced at the {dst}.",
         "{Ag} checked the {dst} and smiled.",
-        "{Ag} closed the lid of the {dst}.",
+        "[dst:lid] {Ag} closed the lid of the {dst}.",
         "The {dst} was very old.",
         "{Ag} walked past the {dst}.",
         "{Ag} peeked into the {dst}.",
@@ -575,7 +637,7 @@ ALL_EVENTS = {
         "{Ag} sat down next to the {dst}.",
         "The {dst} looked a little messy.",
         "The {dst} was almost full.",
-        "{Ag} opened the {dst}, looked inside, and closed it again.",
+        "[dst:opens] {Ag} opened the {dst}, looked inside, and closed it again.",
         "{Ag} pointed at the {dst} and laughed.",
         "{Ag} noticed that the {dst} had a small crack.",
         "{Ag} moved the {dst} a little to the left.",
@@ -599,7 +661,7 @@ ALL_QUERIES = {
     "remembered": "{A} remembered that the {obj} was in the {dst}.",
     "took_out_of": "Later, {A} took the {obj} out of the {dst}.",
     "found_in": "Later, {A} found the {obj} in the {dst}.",
-    "opened_took_out": "Later, {A} opened the {dst} and took out the {obj}.",
+    "went_took_out": "Later, {A} went to the {dst} and took out the {obj}.",
     "looked_found": "{A} looked in the {dst} and found the {obj}.",
     "reached_pulled": "{A} reached into the {dst} and pulled out the {obj}.",
     "got_from": "When {A} needed the {obj}, {pro} got it from the {dst}.",

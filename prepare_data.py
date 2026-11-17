@@ -7,7 +7,7 @@ from pathlib import Path
 
 os.environ.setdefault("RAYON_NUM_THREADS", "8")
 
-from datasets import DatasetDict, load_dataset, load_from_disk
+from datasets import DatasetDict, concatenate_datasets, load_dataset, load_from_disk
 from tokenizers import Regex, Tokenizer, decoders, models, normalizers, pre_tokenizers, processors, trainers
 from transformers import AutoTokenizer, PreTrainedTokenizerFast
 
@@ -96,6 +96,17 @@ def prepare_data(args, include_test=True):
         source = {"path": str(dataset_path), "sha256": file_sha256(dataset_path)}
     else:
         source = {"huggingface_dataset": dataset_name}
+    # Extra stories (e.g. entity-tracking stories) go into the training split only, so
+    # validation stays comparable with runs trained without them.
+    extra_path = getattr(args, "extra_stories", None)
+    if extra_path:
+        extra_path = Path(extra_path).resolve()
+        source["extra_stories"] = {"path": str(extra_path), "sha256": file_sha256(extra_path)}
+    # Reusing a tokenizer keeps the vocabulary identical to other runs.
+    tokenizer_dir = getattr(args, "tokenizer_dir", None)
+    if tokenizer_dir:
+        tokenizer_dir = Path(tokenizer_dir).resolve()
+        source["tokenizer"] = {"path": str(tokenizer_dir), "sha256": file_sha256(tokenizer_dir / "tokenizer.json")}
     source_path = path / "source.json"
     if (data_path / "dataset_dict.json").exists() and (tokenizer_path / "tokenizer.json").exists():
         if source_path.exists():
@@ -126,9 +137,17 @@ def prepare_data(args, include_test=True):
         train = [index for index in range(len(raw)) if index not in excluded][:args.max_train_stories]
         training = raw.select(train).add_column("source_row", train)
         held_out = raw.select(validation).add_column("source_row", validation)
-        tokenizer = train_tokenizer(training, args.vocab_size)
+        if tokenizer_dir:
+            tokenizer = AutoTokenizer.from_pretrained(tokenizer_dir, local_files_only=True)
+        else:
+            tokenizer = train_tokenizer(training, args.vocab_size)
         dataset = DatasetDict({split: tokenize_stories(stories, tokenizer)
                                for split, stories in {"train": training, "validation": held_out}.items()})
+        if extra_path:
+            extra = load_dataset("json", data_files=str(extra_path), split="train").select_columns(["text"])
+            extra = extra.rename_column("text", "story").add_column("source_row", [-1] * len(extra))
+            dataset["train"] = concatenate_datasets([dataset["train"], tokenize_stories(extra, tokenizer)])
+            print(f"Added {len(extra)} extra training stories from {extra_path}")
         dataset.save_to_disk(str(data_path))
         tokenizer.save_pretrained(tokenizer_path)
         path.mkdir(parents=True, exist_ok=True)
@@ -146,11 +165,14 @@ def prepare_data(args, include_test=True):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--data-dir", default="data/")
+    parser.add_argument("--data-dir", required=True, type=Path, help="Directory to store the dataset and tokenizer")
     parser.add_argument(
         "--dataset-path", type=Path,
         help="Local JSON or JSONL file containing a 'story' field (for generated data)",
     )
+    parser.add_argument("--extra-stories", type=Path,
+                        help="JSONL with a 'text' field added to the training split only")
+    parser.add_argument("--tokenizer-dir", type=Path, help="Reuse this tokenizer instead of training one")
     parser.add_argument("--vocab-size", type=int, default=8192)
     parser.add_argument("--max-train-stories", type=int, help="Default: all data (minus validation)")
     parser.add_argument("--validation-stories", type=int, default=2000)

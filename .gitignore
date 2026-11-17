@@ -167,3 +167,5 @@ checkpoints/
 data/
 external/
 results/
+logs/
+data_old/

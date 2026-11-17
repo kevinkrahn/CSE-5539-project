@@ -5,7 +5,7 @@ of the query sentence after the shared prefix ("... Later, Mia opened the | bag 
 the shell."). The suffix is the same for every candidate. The highest-scoring candidate is
 the prediction; ties count as wrong.
 
-    uv run evaluate_entity_tracking.py --stimuli data/entity-tracking-v2/all.jsonl \
+    uv run evaluate_entity_tracking.py --stimuli data/entity-tracking-test/items.jsonl \
         --checkpoints checkpoints/*/best.pt --out-dir results/entity-tracking-v2
 
 Writes <run>.jsonl per checkpoint (run = checkpoint folder name) and summary.md over

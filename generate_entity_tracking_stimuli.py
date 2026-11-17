@@ -23,7 +23,7 @@ from collections import Counter
 from pathlib import Path
 
 from entity_tracking.templates import (
-    ADJECTIVES, ALL_EVENTS, ALL_QUERIES, ALL_SCENARIOS, CONNECTIVES, FILLERS, EVENTS, NAMES, PSEUDOWORDS, QUERIES, RELATIONS, SCENARIOS,
+    ADJECTIVES, ALL_EVENTS, ALL_QUERIES, ALL_SCENARIOS, CONNECTIVES, CONTAINERS, FILLERS, TAGS, EVENTS, NAMES, PSEUDOWORDS, QUERIES, RELATIONS, SCENARIOS,
 )
 
 LEVELS = {
@@ -122,6 +122,26 @@ def sample_events(f, rng):
     return events, target, sibling, final
 
 
+TAG = re.compile(r"^\[([^\]]*)\]\s*")
+
+
+def parse(template):
+    """'[indoor dst:lid] text' -> ({'indoor', 'dst:lid'}, 'text')."""
+    match = TAG.match(template)
+    return (set(match.group(1).split()) if match else set()), TAG.sub("", template)
+
+
+def fitting(templates, tags, features):
+    """Templates whose tags the story has and whose dst:feature every container has."""
+    out = []
+    for template in templates:
+        need, text = parse(template)
+        slot = {x[len("dst:"):] for x in need if x.startswith("dst:")}
+        if need - {"dst:" + x for x in slot} <= tags and slot <= features:
+            out.append(text)
+    return out
+
+
 def article(word):
     return ("an " if word[0] in "aeiou" else "a ") + word
 
@@ -130,7 +150,9 @@ def render(events, f, chars, relation, containers, objects, target, rng):
     """Return [(kind, template, text)]. The rng calls never depend on the words, so the
     same seed gives the same story for every rotation and noun type."""
     scenario = SCENARIOS[f["split"]][f["scenario"]]
-    events_templates = EVENTS[f["split"]]
+    tags = set(scenario["tags"].split())
+    # Features shared by every container, since each one fills {dst} in some rotation.
+    features = set.intersection(*(set(CONTAINERS[c].split()) for c in containers))
     pronoun = {"f": "she", "m": "he"}
     possessive = {"f": "her", "m": "his"}
     (a_name, a_gender) = chars[0]
@@ -148,11 +170,15 @@ def render(events, f, chars, relation, containers, objects, target, rng):
         sentences.append((kind, template, text[0].upper() + text[1:]))
 
     names = {"A": a_name, "A_pos": possessive[a_gender]}
+    opener_tags, opener = parse(rng.choice(scenario["openers_two" if len(chars) == 2 else "openers"]))
+    tags |= opener_tags
     if len(chars) == 2:
-        add("opener", rng.choice(scenario["openers_two"]), B=chars[1][0], rel=relation, **names)
+        add("opener", opener, B=chars[1][0], rel=relation, **names)
     else:
-        add("opener", rng.choice(scenario["openers"]), **names)
+        add("opener", opener, **names)
         prev[0] = 0
+    events_templates = {kind: fitting(ts, tags, features) for kind, ts in EVENTS[f["split"]].items()}
+    filler_templates = fitting(scenario["fillers"], tags, features)
     listed = [article(containers[c]) for c in rng.sample(range(len(containers)), len(containers))]
     scene = rng.choice(scenario["scenes"])
     add("scene", scene, list=", ".join(listed[:-1]) + " and " + listed[-1], A=a_name)
@@ -175,7 +201,7 @@ def render(events, f, chars, relation, containers, objects, target, rng):
         e = events[i]
         i += 1
         if e["kind"] == "filler":
-            add("filler", draw(fillers, scenario["fillers"]), e["agent"])
+            add("filler", draw(fillers, filler_templates), e["agent"])
             continue
         kind = e["kind"] + ("_decoy" if "decoy" in e else "")
         words = {"dst": containers[e["dst"]]}
@@ -209,7 +235,7 @@ def render(events, f, chars, relation, containers, objects, target, rng):
     return sentences
 
 
-def make_items(index, f, seed, noun_types):
+def make_items(index, f, seed, noun_types, all_rotations):
     rng = random.Random(seed)
     f = dict(f)
     events, target, sibling, final = sample_events(f, rng)
@@ -231,6 +257,7 @@ def make_items(index, f, seed, noun_types):
         for words in nouns.values():
             words[sibling] = words[target]
     render_seed = rng.randrange(2**32)
+    rotation_rng = random.Random(render_seed + 1)
 
     target_events = [e for e in events if e.get("obj") == target]
     others = [o for o in range(n) if o != target]
@@ -239,7 +266,9 @@ def make_items(index, f, seed, noun_types):
     items = []
     for noun_type in noun_types:
         objects = [f"{adj} {noun}" if adj else noun for adj, noun in zip(adjectives, nouns[noun_type])]
-        for rotation in range(k):
+        # Test items use every rotation (counterbalancing); training needs only one.
+        rotations = range(k) if all_rotations else [rotation_rng.randrange(k)]
+        for rotation in rotations:
             names = [containers[(c + rotation) % k] for c in range(k)]
             sentences = render(events, f, chars, relation, names, objects, target, random.Random(render_seed))
             story = " ".join(text for _, _, text in sentences[:-1])
@@ -285,12 +314,24 @@ def check_templates():
     containers = {c for s in ALL_SCENARIOS.values() for c in s["containers"]}
     objects = {o for s in ALL_SCENARIOS.values() for o in s["objects"]}
     forms = lambda ws: ws | {w + "s" for w in ws} | {w + "es" for w in ws}
-    words = lambda t: set(re.findall(r"[a-z]+", re.sub(r"\{\w+\}", " ", t.lower())))
+    words = lambda t: set(re.findall(r"[a-z]+", re.sub(r"\{\w+\}", " ", parse(t)[1].lower())))
     banned = forms(containers | objects)
-    problems = []
+    problems = [f"container {c!r} is missing from CONTAINERS" for c in sorted(containers - set(CONTAINERS))]
+    features = {x for v in CONTAINERS.values() for x in v.split()}
+    scenario_text = [t for s in ALL_SCENARIOS.values() for k in ("openers", "openers_two", "fillers") for t in s[k]]
+    for t in [t for ts in ALL_EVENTS.values() for t in ts] + FILLERS + scenario_text:
+        for tag in parse(t)[0]:
+            if (tag[4:] not in features) if tag.startswith("dst:") else tag not in TAGS:
+                problems.append(f"unknown tag {tag!r}: {t}")
+    for name, s in ALL_SCENARIOS.items():
+        if set(s["tags"].split()) - TAGS:
+            problems.append(f"{name}: unknown scenario tags {s['tags']!r}")
+    for t in list(ALL_QUERIES.values()) + [t for s in ALL_SCENARIOS.values() for t in s["scenes"]]:
+        if parse(t)[0]:
+            problems.append(f"queries and scenes cannot have tags: {t}")
     for kind, templates in ALL_EVENTS.items():
         for t in templates:
-            places = [f for f in re.findall(r"\{(\w+)\}", t) if f in ("src", "dst", "dst2", "decoy")]
+            places = [f for f in re.findall(r"\{(\w+)\}", parse(t)[1]) if f in ("src", "dst", "dst2", "decoy")]
             if not places or places[-1] != ("dst2" if kind == "put2" else "dst"):
                 problems.append(f"{kind} template must end on its destination: {t}")
             if kind.endswith("decoy") and "decoy" not in places:
@@ -418,6 +459,8 @@ def main():
     parser.add_argument("--seed", type=int, default=123)
     parser.add_argument("--split", choices=["train", "test"], default="test",
                         help="Train and test use different scenarios, sentence templates and queries")
+    parser.add_argument("--all-rotations", action="store_true",
+                        help="Render every container rotation for --split train too (for evaluating on training wording)")
     parser.add_argument("--noun-types", nargs="+", choices=["real", "pseudo"], default=["real", "pseudo"])
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument("--audit", action="store_true")
@@ -430,14 +473,12 @@ def main():
     if args.split == "train":
         args.noun_types = ["real"]  # pseudowords are kept for testing generalization to unseen nouns
     for index, f in enumerate(make_design(args.groups, rng, args.split)):
-        items += make_items(index, f, rng.randrange(2**63), args.noun_types)
+        items += make_items(index, f, rng.randrange(2**63), args.noun_types, args.split == "test" or args.all_rotations)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    for name in args.noun_types + ["all"]:
-        with open(args.out_dir / f"{name}.jsonl", "w") as file:
-            for item in items:
-                if name in ("all", item["noun_type"]):
-                    file.write(json.dumps(item) + "\n")
+    with open(args.out_dir / "items.jsonl", "w") as file:
+        for item in items:
+            file.write(json.dumps(item) + "\n")
 
     real = [item for item in items if item["noun_type"] == args.noun_types[0]]
     chance = sum(1 / len(item["candidates"]) for item in real) / len(real)
