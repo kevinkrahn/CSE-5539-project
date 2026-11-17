@@ -166,3 +166,4 @@ cython_debug/
 checkpoints/
 data/
 external/
+results/

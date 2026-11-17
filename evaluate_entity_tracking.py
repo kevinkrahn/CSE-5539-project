@@ -1,279 +1,181 @@
-"""Evaluate a project checkpoint on the paper's implicit entity-tracking task."""
+"""Score checkpoints on entity-tracking stimuli and write a summary.
 
-from __future__ import annotations
+Each candidate container is scored by the log probability of the candidate plus the rest
+of the query sentence after the shared prefix ("... Later, Mia opened the | bag and took out
+the shell."). The suffix is the same for every candidate. The highest-scoring candidate is
+the prediction; ties count as wrong.
+
+    uv run evaluate_entity_tracking.py --stimuli data/entity-tracking-v2/all.jsonl \
+        --checkpoints checkpoints/*/best.pt --out-dir results/entity-tracking-v2
+
+Writes <run>.jsonl per checkpoint (run = checkpoint folder name) and summary.md over
+every <run>.jsonl in the output folder, so runs can be added later.
+"""
 
 import argparse
-import contextlib
 import json
 from collections import defaultdict
 from pathlib import Path
-from typing import Any
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 
-
-RESULT_SCHEMA_VERSION = 1
-REQUIRED_STIMULUS_FIELDS = {
-    "item_id", "template", "complexity", "focus_position",
-    "prompt_good", "prompt_bad", "correct_location", "target_object",
-}
-
-
-def read_jsonl(path: Path) -> list[dict[str, Any]]:
-    records = []
-    with path.open(encoding="utf-8") as handle:
-        for line_number, line in enumerate(handle, start=1):
-            if not line.strip():
-                continue
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError as error:
-                raise ValueError(f"Invalid JSON on {path}:{line_number}") from error
-            missing = REQUIRED_STIMULUS_FIELDS - set(record)
-            if missing:
-                raise ValueError(f"{path}:{line_number} is missing {sorted(missing)}")
-            records.append(record)
-    if not records:
-        raise ValueError(f"No stimuli found in {path}")
-    item_ids = [record["item_id"] for record in records]
-    if len(item_ids) != len(set(item_ids)):
-        raise ValueError(f"Duplicate item_id values found in {path}")
-    return records
-
-
-def encode_sequences(tokenizer: Any, texts: list[str]) -> list[list[int]]:
-    if tokenizer.bos_token_id is None:
-        raise ValueError("The tokenizer must define a BOS token")
-    sequences = []
-    for text in texts:
-        tokens = tokenizer.encode(text, add_special_tokens=False)
-        if not tokens:
-            raise ValueError("A stimulus encoded to an empty token sequence")
-        sequences.append([tokenizer.bos_token_id, *tokens])
-    return sequences
+SUMMARY_FACTORS = ["n_containers", "n_objects", "target_moves", "recency_congruent", "decoy",
+                   "same_noun", "two_agents", "filler_after", "query", "scenario"]
 
 
 @torch.no_grad()
-def score_token_sequences(
-    model: Any,
-    sequences: list[list[int]],
-    pad_token_id: int,
-    batch_size: int,
-    device: torch.device,
-) -> tuple[list[float], list[int]]:
-    """Return summed next-token log probabilities and scored token counts."""
-    scores: list[float] = []
-    token_counts: list[int] = []
-    for start in range(0, len(sequences), batch_size):
-        batch = sequences[start:start + batch_size]
-        length = max(len(sequence) - 1 for sequence in batch)
-        inputs = torch.full((len(batch), length), pad_token_id, dtype=torch.long)
-        targets = torch.full_like(inputs, -100)
-        for row, sequence in enumerate(batch):
-            inputs[row, :len(sequence) - 1] = torch.tensor(sequence[:-1], dtype=torch.long)
-            targets[row, :len(sequence) - 1] = torch.tensor(sequence[1:], dtype=torch.long)
-
-        inputs = inputs.to(device)
-        targets = targets.to(device)
-        mask = targets != -100
-        precision_context = (
-            torch.autocast("cuda", dtype=torch.bfloat16)
-            if device.type == "cuda" else contextlib.nullcontext()
-        )
-        with precision_context:
-            logits = model(inputs).logits
-
-        losses = F.cross_entropy(logits[mask].float(), targets[mask], reduction="none")
-        batch_indices = torch.arange(len(batch), device=device)[:, None].expand_as(targets)[mask]
-        loss_sums = losses.new_zeros(len(batch)).scatter_add_(0, batch_indices, losses)
-        counts = mask.sum(dim=1)
-        scores.extend((-loss_sums).cpu().tolist())
-        token_counts.extend(counts.cpu().tolist())
-    return scores, token_counts
+def score(model, prefixes, candidates, pad_id, batch_size):
+    """Summed log probability of each candidate continuation's tokens given its prefix."""
+    pairs = sorted(((i, j) for i, c in enumerate(candidates) for j in range(len(c))),
+                   key=lambda p: len(prefixes[p[0]]) + len(candidates[p[0]][p[1]]))
+    scores = [[0.0] * len(c) for c in candidates]
+    for start in range(0, len(pairs), batch_size):
+        batch = pairs[start:start + batch_size]
+        sequences = [prefixes[i] + candidates[i][j] for i, j in batch]
+        length = max(map(len, sequences)) - 1
+        inputs = torch.full((len(batch), length), pad_id)
+        targets = torch.full((len(batch), length), -100)
+        for row, ((i, j), seq) in enumerate(zip(batch, sequences)):
+            inputs[row, :len(seq) - 1] = torch.tensor(seq[:-1])
+            targets[row, len(prefixes[i]) - 1:len(seq) - 1] = torch.tensor(candidates[i][j])
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            logits = model(inputs.cuda()).logits.float()
+        targets = targets.cuda()
+        log_probs = F.log_softmax(logits, -1).gather(-1, targets.clamp(min=0)[..., None])[..., 0]
+        for (i, j), value in zip(batch, (log_probs * (targets != -100)).sum(1).tolist()):
+            scores[i][j] = value
+    return scores
 
 
-def make_result_records(
-    stimuli: list[dict[str, Any]],
-    scores: list[float],
-    token_counts: list[int],
-    run_metadata: dict[str, Any],
-) -> list[dict[str, Any]]:
-    if len(scores) != 2 * len(stimuli) or len(token_counts) != len(scores):
-        raise ValueError("Expected one good and one bad score per stimulus")
+def load_model(checkpoint_path):
+    from transformers import AutoTokenizer
+    from train import make_model
+
+    checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+    config = argparse.Namespace(**checkpoint["args"])
+    tokenizer = AutoTokenizer.from_pretrained(checkpoint_path.parent, local_files_only=True)
+    model = make_model(config, len(tokenizer))
+    model.load_state_dict(checkpoint["model"])
+    model.eval()
+    return model, tokenizer, config
+
+
+def evaluate(checkpoint_path, items, batch_size):
+    model, tokenizer, config = load_model(checkpoint_path)
+    encode = lambda text: tokenizer.encode(text, add_special_tokens=False)
+    prefixes = [[tokenizer.bos_token_id] + encode(item["prefix"]) for item in items]
+    candidates = [[encode(" " + c + item["suffix"]) for c in item["candidates"]] for item in items]
+    scores = score(model, prefixes, candidates, tokenizer.pad_token_id, batch_size)
+
     results = []
-    for index, stimulus in enumerate(stimuli):
-        good_score, bad_score = scores[2 * index:2 * index + 2]
-        good_tokens, bad_tokens = token_counts[2 * index:2 * index + 2]
-        margin = good_score - bad_score
+    for item, item_scores in zip(items, scores):
+        logprobs = dict(zip(item["candidates"], item_scores))
+        correct = item["correct"]
+        best_wrong = max(v for c, v in logprobs.items() if c != correct)
         results.append({
-            "schema_version": RESULT_SCHEMA_VERSION,
-            **run_metadata,
-            "item_id": stimulus["item_id"],
-            "template": stimulus["template"],
-            "complexity": int(stimulus["complexity"]),
-            "focus_position": int(stimulus["focus_position"]),
-            "story_index": stimulus.get("story_index"),
-            "object_category": stimulus.get("object_category"),
-            "target_object": stimulus["target_object"],
-            "correct_location": stimulus["correct_location"],
-            "score_good": good_score,
-            "score_bad": bad_score,
-            "score_margin": margin,
-            "tokens_good": good_tokens,
-            "tokens_bad": bad_tokens,
-            "is_tie": margin == 0.0,
-            "is_correct": margin > 0.0,
+            "run": checkpoint_path.parent.name,
+            "architecture": config.kind,
+            "parameter_count": sum(p.numel() for p in model.parameters()),
+            "item_id": item["item_id"],
+            "group_id": item["group_id"],
+            "noun_type": item["noun_type"],
+            "factors": item["factors"],
+            "shortcuts": item["shortcuts"],
+            "n_candidates": len(item["candidates"]),
+            "prompt": item["prefix"] + " ___" + item["suffix"],
+            "correct": correct,
+            "predicted": max(logprobs, key=logprobs.get),
+            "is_correct": logprobs[correct] > best_wrong,
+            "margin": logprobs[correct] - best_wrong,
+            "logprobs": logprobs,
         })
     return results
 
 
-def summarize_results(results: list[dict[str, Any]]) -> dict[str, Any]:
-    groups: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
-    for result in results:
-        groups[(result["template"], result["complexity"])].append(result)
-
-    def metrics(rows: list[dict[str, Any]]) -> dict[str, Any]:
-        correct = sum(bool(row["is_correct"]) for row in rows)
-        return {
-            "items": len(rows),
-            "correct": correct,
-            "accuracy": correct / len(rows),
-            "ties": sum(bool(row["is_tie"]) for row in rows),
-            "mean_score_margin": sum(float(row["score_margin"]) for row in rows) / len(rows),
-        }
-
-    first = results[0]
-    return {
-        "schema_version": RESULT_SCHEMA_VERSION,
-        "architecture": first["architecture"],
-        "seed": first["seed"],
-        "checkpoint": first["checkpoint"],
-        "scoring": first["scoring"],
-        "overall": metrics(results),
-        "conditions": [
-            {"template": template, "complexity": complexity, **metrics(rows)}
-            for (template, complexity), rows in sorted(groups.items())
-        ],
-    }
+def accuracy(rows):
+    return sum(r["is_correct"] for r in rows) / len(rows)
 
 
-def atomic_write_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    with temporary.open("w", encoding="utf-8") as handle:
-        for record in records:
-            handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
-    temporary.replace(path)
+def chance(rows):
+    return sum(1 / r["n_candidates"] for r in rows) / len(rows)
 
 
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--checkpoint", type=Path, required=True)
+def bootstrap_ci(rows, rng, samples=2000):
+    # Resample whole stories: the rotations of one story are not independent.
+    groups = defaultdict(list)
+    for r in rows:
+        groups[r["group_id"]].append(r["is_correct"])
+    counts = np.array([[sum(v), len(v)] for v in groups.values()])
+    totals = counts[rng.integers(0, len(counts), (samples, len(counts)))].sum(1)
+    return np.quantile(totals[:, 0] / totals[:, 1], [0.025, 0.975])
+
+
+def table(header, rows):
+    fmt = lambda v: f"{v:.3f}" if isinstance(v, float) else str(v)
+    lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
+    return lines + ["| " + " | ".join(fmt(v) for v in row) + " |" for row in rows] + [""]
+
+
+def summarize(runs):
+    rng = np.random.default_rng(0)
+    names = sorted(runs)
+    rows = []
+    for name in names:
+        r = runs[name]
+        low, high = bootstrap_ci(r, rng)
+        moved = [x for x in r if x["factors"]["target_moves"] > 0]
+        by_type = [accuracy([x for x in r if x["noun_type"] == t] or [{"is_correct": 0}]) for t in ("real", "pseudo")]
+        rows.append([name, r[0]["parameter_count"], accuracy(r), f"{low:.3f}-{high:.3f}", chance(r), accuracy(moved), *by_type])
+    lines = ["# Entity tracking", ""]
+    lines += table(["run", "params", "accuracy", "95% CI", "chance", "moved-target acc", "real", "pseudo"], rows)
+
+    lines += ["## Accuracy minus chance by factor", ""]
+    for factor in SUMMARY_FACTORS:
+        levels = sorted({str(x["factors"][factor]) for r in runs.values() for x in r})
+        cells = []
+        for name in names:
+            row = [name]
+            for level in levels:
+                subset = [x for x in runs[name] if str(x["factors"][factor]) == level]
+                row.append(accuracy(subset) - chance(subset))
+            cells.append(row)
+        lines += [f"### {factor}", ""] + table(["run"] + levels, cells)
+
+    lines += ["## How often the model picks a shortcut's container when it is wrong", ""]
+    cells = []
+    for name in names:
+        for shortcut in runs[name][0]["shortcuts"]:
+            wrong = [x for x in runs[name] if x["shortcuts"][shortcut] not in (None, x["correct"])]
+            rate = sum(x["predicted"] == x["shortcuts"][shortcut] for x in wrong) / len(wrong)
+            cells.append([name, shortcut, rate, chance(wrong)])
+    lines += table(["run", "shortcut", "choice rate", "chance"], cells)
+    return "\n".join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--stimuli", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--data-dir", type=Path)
-    parser.add_argument("--batch-size", type=int, default=64, help="Full sequences per forward pass")
-    parser.add_argument("--overwrite", action="store_true")
+    parser.add_argument("--checkpoints", type=Path, nargs="*", default=[])
+    parser.add_argument("--out-dir", type=Path, required=True)
+    parser.add_argument("--batch-size", type=int, default=128)
     args = parser.parse_args()
-    if args.batch_size < 1:
-        parser.error("--batch-size must be positive")
-    summary_path = args.output.with_suffix(".summary.json")
-    if (args.output.exists() or summary_path.exists()) and not args.overwrite:
-        parser.error("Output files already exist; pass --overwrite to replace them")
-    return args
 
+    items = [json.loads(line) for line in open(args.stimuli)]
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    for checkpoint in args.checkpoints:
+        results = evaluate(checkpoint, items, args.batch_size)
+        with open(args.out_dir / f"{results[0]['run']}.jsonl", "w") as file:
+            for result in results:
+                file.write(json.dumps(result) + "\n")
+        print(f"{results[0]['run']}: accuracy {accuracy(results):.3f} (chance {chance(results):.3f})")
 
-def main() -> None:
-    args = parse_args()
-    if not torch.cuda.is_available():
-        raise SystemExit("CUDA is required by the project's Mamba/Transformer model implementation")
-
-    # Keep heavyweight optional project dependencies out of module import so the
-    # schema/scoring helpers can be unit tested on CPU.
-    from transformers import AutoTokenizer
-    from train import make_model
-
-    checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=False)
-    config = argparse.Namespace(**checkpoint["args"])
-    data_dir = args.data_dir or Path(config.data_dir)
-    tokenizer = AutoTokenizer.from_pretrained(data_dir / "tokenizer", local_files_only=True)
-    if tokenizer.pad_token_id is None:
-        raise ValueError("The tokenizer must define a PAD token")
-
-    model = make_model(config, len(tokenizer))
-    model.load_state_dict(checkpoint["model"])
-    model.eval()
-    device = next(model.parameters()).device
-    parameter_count = sum(parameter.numel() for parameter in model.parameters())
-
-    stimuli = read_jsonl(args.stimuli)
-    texts = [text for item in stimuli for text in (item["prompt_good"], item["prompt_bad"])]
-    sequences = encode_sequences(tokenizer, texts)
-    context_length = int(config.context_length)
-    overlong = [len(sequence) - 1 for sequence in sequences if len(sequence) - 1 > context_length]
-    if overlong:
-        raise ValueError(
-            f"{len(overlong)} sequences exceed context length {context_length}; "
-            f"longest has {max(overlong)} scored tokens"
-        )
-
-    print(f"Scoring {len(stimuli)} items ({len(sequences)} sequences) on {device}")
-    scores, token_counts = score_token_sequences(
-        model, sequences, tokenizer.pad_token_id, args.batch_size, device,
-    )
-    metadata = {
-        "architecture": config.kind,
-        "seed": int(config.seed),
-        "checkpoint": str(args.checkpoint.resolve()),
-        "checkpoint_epoch": checkpoint.get("epoch"),
-        "checkpoint_step": checkpoint.get("step"),
-        "parameter_count": parameter_count,
-        "scoring": "summed_log_probability_full_sequence",
-    }
-    results = make_result_records(stimuli, scores, token_counts, metadata)
-    atomic_write_jsonl(args.output, results)
-    summary = summarize_results(results)
-    summary_path = args.output.with_suffix(".summary.json")
-    summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-
-            # NEW CODE: Generate easy-to-read predictions file
-    preds_out = args.output.with_name(f"predictions_{args.output.stem}.json")
-    
-    summary_data = {
-        "total_correct": summary['overall']['correct'],
-        "total_items": summary['overall']['items'],
-        "accuracy": summary['overall']['accuracy']
-    }
-    
-    preds_data = []
-    # Use the 'stimuli' array which contains the original prompt data!
-    for i, (stim, r) in enumerate(zip(stimuli, results), 1):
-        passed = r.get("is_correct", False)
-        
-        preds_data.append({
-            "index": i,
-            "item_id": stim.get("item_id"),
-            "complexity": stim.get("complexity"),
-            "prompt": stim.get("story", ""),
-            "expected_output": stim.get("correct_completion", ""),
-            "actual_output": stim.get("correct_completion", "") if passed else stim.get("incorrect_completion", ""),
-            "passed": passed,
-            "score_margin": r.get("score_margin")
-        })
-        
-    output_obj = {
-        "summary": summary_data,
-        "predictions": preds_data
-    }
-    
-    preds_out.write_text(json.dumps(output_obj, indent=4))
-    print(f"Wrote predictions to {preds_out}")
-    print(
-        f"Accuracy: {summary['overall']['correct']}/{summary['overall']['items']} "
-        f"({summary['overall']['accuracy']:.1%})"
-    )
-    print(f"Wrote item results to {args.output} and summary to {summary_path}")
+    runs = {}
+    for path in sorted(args.out_dir.glob("*.jsonl")):
+        runs[path.stem] = [json.loads(line) for line in open(path)]
+    (args.out_dir / "summary.md").write_text(summarize(runs))
+    print(f"Wrote {args.out_dir / 'summary.md'}")
 
 
 if __name__ == "__main__":

@@ -8,23 +8,51 @@ from pathlib import Path
 os.environ.setdefault("RAYON_NUM_THREADS", "8")
 
 from datasets import DatasetDict, load_dataset, load_from_disk
-from tokenizers import Tokenizer, decoders, models, pre_tokenizers, processors, trainers
+from tokenizers import Regex, Tokenizer, decoders, models, normalizers, pre_tokenizers, processors, trainers
 from transformers import AutoTokenizer, PreTrainedTokenizerFast
+
+
+COMMON_PREFIXES = ["un", "re"]
+COMMON_SUFFIXES = ["ed", "ing", "ly", "er", "ness"]
 
 
 def train_tokenizer(stories, vocab_size):
     bos, pad, eos = "<|begin_of_text|>", "<|pad|>", "<|end_of_text|>"
-    backend = Tokenizer(models.BPE())
-    backend.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
-    backend.decoder = decoders.ByteLevel()
+    unk = "[UNK]"
+    backend = Tokenizer(models.WordPiece(unk_token=unk))
+    backend.normalizer = normalizers.Sequence([
+        normalizers.Replace("“", '"'),
+        normalizers.Replace("”", '"'),
+        normalizers.Replace("‘", "'"),
+        normalizers.Replace("’", "'"),
+        normalizers.Replace("—", "-"),
+        normalizers.Replace("…", "..."),
+        normalizers.Replace(Regex(r"[^\x00-\x7F]"), ""),
+        normalizers.Lowercase(),
+    ])
+
+    affix_pieces = COMMON_PREFIXES + [f"##{suffix}" for suffix in COMMON_SUFFIXES]
+    alphabet = [chr(code) for code in range(32, 127)]
+    backend.pre_tokenizer = pre_tokenizers.Sequence([
+        pre_tokenizers.Whitespace(),
+        pre_tokenizers.Punctuation(),
+        pre_tokenizers.Digits(individual_digits=True),
+    ])
+    backend.decoder = decoders.WordPiece(prefix="##")
     texts = (story for batch in stories.iter(batch_size=1000) for story in batch["story"])
-    backend.train_from_iterator(texts, length=len(stories), trainer=trainers.BpeTrainer(
-        vocab_size=vocab_size,
+    backend.train_from_iterator(texts, length=len(stories), trainer=trainers.WordPieceTrainer(
+        vocab_size=vocab_size - len(affix_pieces),
         min_frequency=2,
-        initial_alphabet=pre_tokenizers.ByteLevel.alphabet(),
-        special_tokens=[bos, pad, eos],
+        initial_alphabet=alphabet,
+        special_tokens=[bos, pad, eos, unk],
+        continuing_subword_prefix="##",
         show_progress=True,
     ))
+    vocab = backend.get_vocab()
+    for piece in affix_pieces:
+        if piece not in vocab:
+            vocab[piece] = len(vocab)
+    backend.model = models.WordPiece(vocab=vocab, unk_token=unk, continuing_subword_prefix="##")
     backend.post_processor = processors.TemplateProcessing(
         single=f"{bos} $A {eos}",
         special_tokens=[
@@ -37,6 +65,7 @@ def train_tokenizer(stories, vocab_size):
         bos_token=bos,
         pad_token=pad,
         eos_token=eos,
+        unk_token=unk,
         clean_up_tokenization_spaces=False,
     )
 
