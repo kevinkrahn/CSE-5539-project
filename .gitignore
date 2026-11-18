@@ -164,8 +164,10 @@ cython_debug/
 .python-version
 
 checkpoints/
+checkpoints_old/
 data/
 external/
 results/
+results_old/
 logs/
 data_old/

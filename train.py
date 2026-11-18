@@ -105,7 +105,7 @@ def make_optimizer(model, args):
 
 def parse_args():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model", dest="kind", choices=["mamba3", "transformer", "hybrid"], default="mamba3")
+    parser.add_argument("--model", dest="kind", choices=["mamba2", "mamba3", "transformer", "hybrid"], default="mamba3")
     parser.add_argument("--data-dir", default="data/")
     parser.add_argument("--context-length", type=int, default=512)
     parser.add_argument("--d-model", type=int, default=256)
@@ -134,19 +134,18 @@ def parse_args():
 
 
 def make_model(args, vocab_size):
+    ssm_cfg = {"layer": "Mamba3", "d_state": args.d_state, "headdim": args.ssm_headdim, "is_mimo": False}
+    if args.kind == "mamba2":
+        ssm_cfg = {"layer": "Mamba2", "d_state": args.d_state, "headdim": args.ssm_headdim, "use_mem_eff_path": False}
     mamba_config = MambaConfig(
         d_model=args.d_model,
         n_layer=args.n_layer,
         d_intermediate=args.d_intermediate,
         vocab_size=vocab_size,
         pad_vocab_size_multiple=1,
-        ssm_cfg={
-            "layer": "Mamba3",
-            "d_state": args.d_state,
-            "headdim": args.ssm_headdim,
-            "is_mimo": False,
-        },
+        ssm_cfg=ssm_cfg,
         attn_layer_idx={
+            "mamba2": [],
             "mamba3": [],
             "transformer": list(range(args.n_layer)),
             "hybrid": args.hybrid_attention_layers,
@@ -255,7 +254,7 @@ def main():
                         best_loss = value
                         torch.save(state, out_dir / "best.pt")
 
-                if step % args.save_steps == 0:
+                if step % args.save_steps == 0 or (step % 2500 == 0 and step <= 20000):
                     state = {"model": model.state_dict(), "args": vars(args), "epoch": epoch, "step": step}
                     path = out_dir / f"checkpoint-{step}.pt"
                     torch.save(state, path)

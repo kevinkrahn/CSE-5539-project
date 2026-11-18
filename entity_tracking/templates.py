@@ -1,9 +1,3 @@
-# All wording for the entity-tracking stories.
-# split() deterministically holds out a quarter of every list for the test
-# set, so test stories use wording never seen in training. Pseudoword objects are test-only.
-# Every put/move/look template must end on {dst}: the generator relies on it to control which
-# container is mentioned last.
-
 import hashlib
 
 # The most frequent SimpleStories names, with corpus gender ("a girl/boy named X").
@@ -12,7 +6,7 @@ NAMES = {
     "Leo": "m", "Samuel": "m", "Jose": "m", "Emmanuel": "m", "Peter": "m", "Luis": "m",
 }
 RELATIONS = {"f": ["sister", "friend", "cousin"], "m": ["brother", "friend", "cousin"]}
-# Two objects with the same noun get two different adjectives, so avoid near-synonyms.
+# Two objects with the same noun get two different adjectives
 ADJECTIVES = ["red", "blue", "green", "yellow", "pink", "purple", "orange", "white", "black",
               "brown", "golden", "silver", "big", "little", "old", "new", "shiny"]
 PSEUDOWORDS = ["wug", "dax", "blicket", "toma", "fep", "mipa", "modi", "tufa",
@@ -654,6 +648,7 @@ ALL_EVENTS = {
 # each candidate together with the rest of the sentence, so {dst} can be anywhere in the sentence.
 ALL_QUERIES = {
     "was_in": "The {obj} was in the {dst}.",
+    "was_inside": "The {obj} was inside the {dst}.",
     "was_sitting": "The {obj} was sitting inside the {dst}.",
     "now_was_in": "Now the {obj} was in the {dst}.",
     "end_of_day": "At the end of the day, the {obj} was in the {dst}.",
@@ -671,6 +666,24 @@ ALL_QUERIES = {
     "smiled_saw": "{A} smiled when {pro} saw the {obj} in the {dst}.",
     "inside_found": "Inside the {dst}, {A} found the {obj}.",
     "peeked_saw": "{A} peeked into the {dst} and saw the {obj}.",
+    "was_safe": "The {obj} was safe in the {dst}.",
+    "stayed": "The {obj} stayed in the {dst} for the rest of the day.",
+    "hidden": "The {obj} was hidden in the {dst}.",
+    "told_everyone": "{A} told everyone that the {obj} was in the {dst}.",
+    "thought_about": "That night, {A} thought about the {obj} in the {dst}.",
+    "glad": "{A} was glad that the {obj} was in the {dst}.",
+    "knew_where": "{A} knew just where the {obj} was. It was in the {dst}.",
+    "said_is_in": "\"The {obj} is in the {dst},\" said {A}.",
+    "whispered": "{A} whispered, \"The {obj} is in the {dst}.\"",
+    "pulled_from": "{A} pulled the {obj} from the {dst} and smiled.",
+    "gave_friend": "{A} took the {obj} from the {dst} and gave it to a friend.",
+    "kept_after": "After that, {A} always kept the {obj} in the {dst}.",
+    "inside_sat": "Inside the {dst} sat the {obj}.",
+    "pointed": "{A} pointed at the {dst}, where the {obj} was.",
+    "walked_waiting": "{A} walked over to the {dst}, where the {obj} was waiting.",
+    "shook_heard": "{A} shook the {dst} and heard the {obj} inside.",
+    "carried_inside": "{A} picked up the {dst} with the {obj} inside.",
+    "checked_safe": "Before bed, {A} made sure the {obj} was in the {dst}.",
 }
 
 TEST_FRACTION = 0.25

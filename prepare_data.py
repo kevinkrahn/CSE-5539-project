@@ -173,7 +173,7 @@ def main():
     parser.add_argument("--extra-stories", type=Path,
                         help="JSONL with a 'text' field added to the training split only")
     parser.add_argument("--tokenizer-dir", type=Path, help="Reuse this tokenizer instead of training one")
-    parser.add_argument("--vocab-size", type=int, default=8192)
+    parser.add_argument("--vocab-size", type=int, default=4096)
     parser.add_argument("--max-train-stories", type=int, help="Default: all data (minus validation)")
     parser.add_argument("--validation-stories", type=int, default=2000)
     parser.add_argument("--data-seed", type=int, default=123)

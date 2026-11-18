@@ -61,8 +61,7 @@ The model's answer is the container with the highest log probability (chance is 
 - **Train and test use different templates.**
 
 ```bash
-uv run generate_entity_tracking_stimuli.py --out-dir data/entity-tracking-test \
-  --audit --naturalness-checkpoint checkpoints/transformer_large/best.pt
+uv run generate_entity_tracking_stimuli.py --out-dir data/entity-tracking-test 
 
 # Training stories (different wording from the test set)
 uv run generate_entity_tracking_stimuli.py --split train --groups 20000 --out-dir data/entity-tracking-train
@@ -71,3 +70,11 @@ uv run generate_entity_tracking_stimuli.py --split train --groups 20000 --out-di
 uv run evaluate_entity_tracking.py --stimuli data/entity-tracking-test/items.jsonl \
   --checkpoints checkpoints/*/best.pt --out-dir results/entity-tracking-v2
 ```
+
+Preliminary results:
+| condition                                                     | transformer mix5 | mamba3 mix5      |
+|---------------------------------------------------------------|------------------|------------------|
+| 1 object                                                      | 0.91             | 0.90             |
+| 4 objects                                                     | 0.86             | 0.75             |
+| different object nouns                                        | 0.86             | 0.83             |
+| same noun, told apart by adjective ("red ball" / "blue ball") | 0.89             | 0.74             |

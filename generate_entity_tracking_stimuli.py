@@ -38,8 +38,8 @@ LEVELS = {
 }
 
 
-def make_design(n, rng, split):
-    levels = dict(LEVELS, query=list(QUERIES[split]), scenario=list(SCENARIOS[split]))
+def make_design(n, rng, split, query=None):
+    levels = dict(LEVELS, query=[query] if query else list(QUERIES[split]), scenario=list(SCENARIOS[split]))
     columns = {}
     for name, values in levels.items():
         columns[name] = [values[i % len(values)] for i in range(n)]
@@ -231,7 +231,7 @@ def render(events, f, chars, relation, containers, objects, target, rng):
         first = False
 
     # {dst} is left in place; make_items splits the query there.
-    add("query", QUERIES[f["split"]][f["query"]], 0, obj=objects[target], A=a_name, dst="{dst}")
+    add("query", ALL_QUERIES[f["query"]], 0, obj=objects[target], A=a_name, dst="{dst}")
     return sentences
 
 
@@ -461,6 +461,7 @@ def main():
                         help="Train and test use different scenarios, sentence templates and queries")
     parser.add_argument("--all-rotations", action="store_true",
                         help="Render every container rotation for --split train too (for evaluating on training wording)")
+    parser.add_argument("--query", choices=list(ALL_QUERIES), help="Use this query for every story (from either split)")
     parser.add_argument("--noun-types", nargs="+", choices=["real", "pseudo"], default=["real", "pseudo"])
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument("--audit", action="store_true")
@@ -472,7 +473,7 @@ def main():
     items = []
     if args.split == "train":
         args.noun_types = ["real"]  # pseudowords are kept for testing generalization to unseen nouns
-    for index, f in enumerate(make_design(args.groups, rng, args.split)):
+    for index, f in enumerate(make_design(args.groups, rng, args.split, args.query)):
         items += make_items(index, f, rng.randrange(2**63), args.noun_types, args.split == "test" or args.all_rotations)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
