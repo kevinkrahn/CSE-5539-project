@@ -16,6 +16,7 @@ COMMON_PREFIXES = ["un", "re"]
 COMMON_SUFFIXES = ["ed", "ing", "ly", "er", "ness"]
 
 
+# NOTE: this tokenizer is based on the tokenization setup described in the SimpleStories paper 
 def train_tokenizer(stories, vocab_size):
     bos, pad, eos = "<|begin_of_text|>", "<|pad|>", "<|end_of_text|>"
     unk = "[UNK]"

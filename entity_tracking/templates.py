@@ -6,20 +6,16 @@ NAMES = {
     "Leo": "m", "Samuel": "m", "Jose": "m", "Emmanuel": "m", "Peter": "m", "Luis": "m",
 }
 RELATIONS = {"f": ["sister", "friend", "cousin"], "m": ["brother", "friend", "cousin"]}
-# Two objects with the same noun get two different adjectives
+
 ADJECTIVES = ["red", "blue", "green", "yellow", "pink", "purple", "orange", "white", "black",
               "brown", "golden", "silver", "big", "little", "old", "new", "shiny"]
 PSEUDOWORDS = ["wug", "dax", "blicket", "toma", "fep", "mipa", "modi", "tufa",
                "pilk", "roke", "teb", "nork", "flim", "gazzer", "kepa", "dilt"]
-# Put before "{ag} ..." at the start of an event sentence.
+
 CONNECTIVES = ["Then", "After that,", "Next,", "Soon,", "A little later,", "Later,", "Just then,",
                "A moment later,", "Before long,", "After a while,", "Quickly,", "Carefully,",
                "With a smile,", "Without a word,", "Right after that,"]
 
-# Tags. A template may start with "[tag ...]": it is used only in stories that have all those
-# tags. A story's tags are its scenario's tags plus its opener's tags. "dst:feature" requires
-# every container in the story to have that feature (every container fills {dst} in some
-# rotation of the story). Untagged templates fit everywhere.
 TAGS = {"indoor", "outdoor", "day", "night", "sunny", "rainy", "snowy", "water"}
 CONTAINERS = {
     "box": "opens lid", "drawer": "opens", "bag": "opens", "chest": "opens lid", "closet": "opens",
@@ -29,8 +25,6 @@ CONTAINERS = {
     "sack": "", "crate": "", "nest": "",
 }
 
-# Shared fillers, added to every scenario's own fillers. They never mention containers,
-# objects or other people (who could be mistaken for "she"/"he").
 FILLERS = [
     "{Ag} yawned and stretched {pos} arms.",
     "{Ag} hummed a happy song.",
@@ -644,8 +638,7 @@ ALL_EVENTS = {
     ],
 }
 
-# Queries ask for the target's location. {dst} is the container being scored; the model scores
-# each candidate together with the rest of the sentence, so {dst} can be anywhere in the sentence.
+# queries ask for the target's location
 ALL_QUERIES = {
     "was_in": "The {obj} was in the {dst}.",
     "was_inside": "The {obj} was inside the {dst}.",
@@ -690,8 +683,6 @@ TEST_FRACTION = 0.25
 
 
 def split(items):
-    """Hold out the quarter of items with the smallest hash for test (at least one).
-    Hashing keeps an item's split fixed when other items are added."""
     ranked = sorted(items, key=lambda item: hashlib.md5(item.encode()).hexdigest())
     n_test = max(1, round(TEST_FRACTION * len(ranked)))
     return {"test": ranked[:n_test], "train": ranked[n_test:]}

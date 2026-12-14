@@ -124,6 +124,7 @@ celerybeat.pid
 .venv
 .venv-sonar
 .venv-omniasr
+.venv-vllm
 env/
 venv/
 ENV/

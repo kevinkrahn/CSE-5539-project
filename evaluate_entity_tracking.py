@@ -1,19 +1,6 @@
-"""Score checkpoints on entity-tracking stimuli and write a summary.
-
-Each candidate container is scored by the log probability of the candidate plus the rest
-of the query sentence after the shared prefix ("... Later, Mia opened the | bag and took out
-the shell."). The suffix is the same for every candidate. The highest-scoring candidate is
-the prediction; ties count as wrong.
-
-    uv run evaluate_entity_tracking.py --stimuli data/entity-tracking-test/items.jsonl \
-        --checkpoints checkpoints/*/best.pt --out-dir results/entity-tracking-v2
-
-Writes <run>.jsonl per checkpoint (run = checkpoint folder name) and summary.md over
-every <run>.jsonl in the output folder, so runs can be added later.
-"""
-
 import argparse
 import json
+import random
 from collections import defaultdict
 from pathlib import Path
 
@@ -27,7 +14,6 @@ SUMMARY_FACTORS = ["n_containers", "n_objects", "target_moves", "recency_congrue
 
 @torch.no_grad()
 def score(model, prefixes, candidates, pad_id, batch_size):
-    """Summed log probability of each candidate continuation's tokens given its prefix."""
     pairs = sorted(((i, j) for i, c in enumerate(candidates) for j in range(len(c))),
                    key=lambda p: len(prefixes[p[0]]) + len(candidates[p[0]][p[1]]))
     scores = [[0.0] * len(c) for c in candidates]
@@ -54,7 +40,7 @@ def load_model(checkpoint_path):
     from train import make_model
 
     checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
-    config = argparse.Namespace(**checkpoint["args"])
+    config = argparse.Namespace(**checkpoint["args"], step=checkpoint.get("step"))
     tokenizer = AutoTokenizer.from_pretrained(checkpoint_path.parent, local_files_only=True)
     model = make_model(config, len(tokenizer))
     model.load_state_dict(checkpoint["model"])
@@ -62,12 +48,50 @@ def load_model(checkpoint_path):
     return model, tokenizer, config
 
 
+def score_vllm(llm, prefixes, candidates):
+    from vllm import SamplingParams
+
+    pairs = [(i, j) for i, c in enumerate(candidates) for j in range(len(c))]
+    prompts = [{"prompt_token_ids": prefixes[i] + candidates[i][j]} for i, j in pairs]
+    outputs = llm.generate(prompts, SamplingParams(max_tokens=1, prompt_logprobs=0))
+    scores = [[0.0] * len(c) for c in candidates]
+    for (i, j), output in zip(pairs, outputs):
+        tokens = output.prompt_token_ids[len(prefixes[i]):]
+        logprobs = output.prompt_logprobs[len(prefixes[i]):]
+        scores[i][j] = sum(lp[t].logprob for t, lp in zip(tokens, logprobs))
+    return scores
+
+
 def evaluate(checkpoint_path, items, batch_size):
     model, tokenizer, config = load_model(checkpoint_path)
-    encode = lambda text: tokenizer.encode(text, add_special_tokens=False)
-    prefixes = [[tokenizer.bos_token_id] + encode(item["prefix"]) for item in items]
-    candidates = [[encode(" " + c + item["suffix"]) for c in item["candidates"]] for item in items]
+    prefixes, candidates = encode_items(tokenizer, items)
     scores = score(model, prefixes, candidates, tokenizer.pad_token_id, batch_size)
+    run = checkpoint_path.parent.name + ("" if checkpoint_path.stem == "best" else f"-step{config.step}")
+    results = make_results(items, scores, run, config.kind, sum(p.numel() for p in model.parameters()))
+    for result in results:
+        result["step"] = config.step
+    return results
+
+
+def evaluate_vllm(name, items):
+    from huggingface_hub import model_info
+    from vllm import LLM
+
+    llm = LLM(name, max_model_len=4096, limit_mm_per_prompt={"image": 0})
+    prefixes, candidates = encode_items(llm.get_tokenizer(), items)
+    scores = score_vllm(llm, prefixes, candidates)
+    return make_results(items, scores, name.split("/")[-1], "vllm", model_info(name).safetensors.total)
+
+
+def encode_items(tokenizer, items):
+    encode = lambda text: tokenizer.encode(text, add_special_tokens=False)
+    bos = [tokenizer.bos_token_id] if tokenizer.bos_token_id is not None else []
+    prefixes = [bos + encode(item["prefix"]) for item in items]
+    candidates = [[encode(" " + c + item["suffix"]) for c in item["candidates"]] for item in items]
+    return prefixes, candidates
+
+
+def make_results(items, scores, run, architecture, parameter_count):
 
     results = []
     for item, item_scores in zip(items, scores):
@@ -75,9 +99,9 @@ def evaluate(checkpoint_path, items, batch_size):
         correct = item["correct"]
         best_wrong = max(v for c, v in logprobs.items() if c != correct)
         results.append({
-            "run": checkpoint_path.parent.name,
-            "architecture": config.kind,
-            "parameter_count": sum(p.numel() for p in model.parameters()),
+            "run": run,
+            "architecture": architecture,
+            "parameter_count": parameter_count,
             "item_id": item["item_id"],
             "group_id": item["group_id"],
             "noun_type": item["noun_type"],
@@ -103,7 +127,6 @@ def chance(rows):
 
 
 def bootstrap_ci(rows, rng, samples=2000):
-    # Resample whole stories: the rotations of one story are not independent.
     groups = defaultdict(list)
     for r in rows:
         groups[r["group_id"]].append(r["is_correct"])
@@ -158,14 +181,26 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--stimuli", type=Path, required=True)
     parser.add_argument("--checkpoints", type=Path, nargs="*", default=[])
+    parser.add_argument("--vllm-models", nargs="*", default=[], help="Hugging Face model names")
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--batch-size", type=int, default=128)
+    parser.add_argument("--shots", type=int, default=0)
+    parser.add_argument("--shot-pool", type=Path, default=Path("data/entity-tracking-train/items.jsonl"))
     args = parser.parse_args()
 
     items = [json.loads(line) for line in open(args.stimuli)]
+    if args.shots:
+        pool = [json.loads(line)["text"] for line in open(args.shot_pool)]
+        rng = random.Random(0)
+        for item in items:
+            item["prefix"] = "\n\n".join(rng.sample(pool, args.shots) + [item["prefix"]])
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    for checkpoint in args.checkpoints:
-        results = evaluate(checkpoint, items, args.batch_size)
+    runs = [lambda c=c: evaluate(c, items, args.batch_size) for c in args.checkpoints]
+    runs += [lambda m=m: evaluate_vllm(m, items) for m in args.vllm_models]
+    for run in runs:
+        results = run()
+        for result in results:
+            result["run"] += f"-{args.shots}shot" if args.shots else ""
         with open(args.out_dir / f"{results[0]['run']}.jsonl", "w") as file:
             for result in results:
                 file.write(json.dumps(result) + "\n")
